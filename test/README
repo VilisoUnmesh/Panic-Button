@@ -1,0 +1,18 @@
+
+This directory is intended for PIO Unit Testing and project tests.
+
+Unit Testing is a software testing method by which individual units of
+source code, sets of one or more MCU program modules together with associated
+control data, usage procedures, and operating procedures, are tested to
+determine whether they are fit for use. Unit testing finds problems early
+in the development cycle.
+
+More information about PIO Unit Testing:
+- https://docs.platformio.org/page/plus/unit-testing.html
+
+NOTE:
+This FW has the device registration through the BLE code.
+Changed the OTA_TIMEOUT to 5 Minute instead of 2 Minute and makes BACK_UP_DATA_INTERVAL 5 Seconds.
+Added code to store the last hours backup in such a way that after filling the first file we write backup in second file after that we write data in third file.After filling the third file we delete the first file and starts write in first file and vice versa.
+In Imageupgrade file we enable and disable the watchdog timer for CRC matched.
+There is change in calculateNcollectReading() function and store the round of value of temperature and humidity.

@@ -1,0 +1,466 @@
+#ifndef __V_DEFINES_H__
+#define __V_DEFINES_H__
+
+#define FW_VER "FirmwareVersion"
+
+#define FW_VER_NUM "9.1.1"
+
+// #define BUZZER "Buzzer_Mode"
+#define IOT "IOT_Mode"
+
+// #define TYPE "DEVELOPMENT"
+
+#ifdef TYPE
+// Now Device will generate Device Id using MAC, don't enable it
+// #define DEVICE  "CBDV003"
+// #define DEVICE "84EB1AE768E8"
+// #define DEVICE  "44E5D9B267AC"
+// #define DEVICE  "A0E91AE768E8"
+// #define KEY     "$2a$10$6RYUVkIa6AQ8//48.Yp/Ce7siNs65DE7cI/dv4yQ0Hi5KsAxO5wVO"
+
+// #define DEVICE  "84E5D9B267AC"
+// #define KEY     "$2a$10$OXUW/QVfl1S6YoomDL.KfeQnFF0SeSZwBvzc./KoMTJiasoq7837q"
+
+// #define DEVICE  "C85BC8BD9E7C"
+// #define KEY     "$2a$10$3pynbvp98u9RN0nMVG5kgOP6Ooy4O8xqAeWK5vmdyerVyRc5fGtRW"
+
+// #define DEVICE  "C84DC8BD9E7C"
+// #define KEY     "$2a$10$4aoHxav15CpEBh1WThUJOe0DQ464/Ckgn38IOV5Mebycr.Z2wCCS6"
+
+// #define DEVICE  "185CC8BD9E7C"
+// #define KEY     "$2a$10$U5jfXStA519oTq8cSdaMC.j3ZCszY3n4vXIPtZOZqmD6WCHvUeaqm"
+
+// #define DEVICE  "HHM_vayu01"
+// #define KEY     "$2a$10$j23Be64krZJp80QJt3nmxuMJaAf4YQdl2meeUASb9gLhU5gNFYSOG"
+
+#define DEVICE  "Vayu_Mv_01"
+#define KEY     "$2a$10$9F34fAr.snTOTSQ9qO7oQ.RUyDmM0vB2ep55tRKQkXnEWv5c4qde."
+
+// #define DEVICE  "FC8C821B5AE0"
+// #define KEY     "$2a$10$v8WhH5ZU683GSgvJ/lSVlexQpw9iYn2oH9TTSpGTEmtZnxrV5udCG"
+
+// #define DEVICE  "B41DCD8E0D84"
+// #define KEY     "$2a$10$fRFfhLGDcXPQoGRkg8MS9eHdEElrUFYzaImM5PTNsVqutqlE57p4W"
+
+// #define DEVICE  "78FA831B5AE0"
+// #define KEY     "$2a$10$zi4pXn4Ks7WsBtxxsPxUneG9a9AuCtRUq0pve8UN2pxeSaCJNji3i"
+
+// Now Device will ask KEY during Calibration and user will provide, don't enable it.
+// #define KEY     "$2a$10$0tS8nLLXNX2MCpr.VhxJVeV/aXgtVxxBP7R/7J7cxpUR3G5Iz3C9u"      // CBDV003
+
+// #define KEY "$2a$10$seLyZkdYPoK6nxCXKtHXW.e6PsuSqt3C8th.b8lFxzZtvELjzrlAG"   //84EB1AE768E8
+// #define KEY "$2a$10$EDtN1XbJYl1ufklrRus.Te75jpSKJOdpjjQtaHWf5PVDGz9ogRPKG"  //44E5D9B267A
+
+// #define DEVICE  "Lpg_01"
+// #define KEY     "$2a$10$wz0NdM2/am1lISSiOkudhebvJBzBSQjiU7ow5tLjJ1UpgcaoPOTNi"
+
+#endif
+
+#define DEVICE  "7C9F19004F8C"
+#define KEY     "$2a$10$3SHpRhgLi96tEzrHFRJqq.FfQEJzp0FyBViYU8zNyC5B66/opYR8e"
+
+#ifdef TYPE
+    #define DEVICE_API_URL_VALUE "https://device.developmv.com/"
+    #define BROWSER_SERVER_URL "https://www.developmv.com/"
+#else
+    #define DEVICE_API_URL_VALUE "https://device.smarthhm.com/" 
+    #define BROWSER_SERVER_URL "https://www.smarthhm.com/"  // Client browser url will be different from Device API Url
+#endif
+
+#define DEVICE_API_MQTT_SERVER "pubsub.smarthhm.com"
+// #define DEVICE_API_MQTT_SERVER "mqtt.do.developmv.com"
+#define DEVICE_API_MQTT_PORT 41883
+#define DEVICE_API_USER "vilisodevice"
+#define DEVICE_API_PASS "1313bde7fc34b35fd8eddf1cabe748d2"
+
+// #define DEVICE_DATA_SEND_INTERVAL    (5*60*1000)     // 5 Minutes
+// #define ALERT_LOG_SEND_INTERVAL      (10*1000)       // 10 Seconds
+// #define DAILY_COMMON_TASK_INTERVAL   (24*60*60*1000) // 24 Hours
+
+#define DEVICE_DATA_SEND_INTERVAL (1 * 60 * 1000)        // 1 Min interval (in MS)
+#define ALERT_LOG_SEND_INTERVAL (1000)                   // 1 Seconds
+#define DAILY_COMMON_TASK_INTERVAL (24 * 60 * 60 * 1000) // 24 Hours
+#define SENSOR_SANITY_INTERVAL (2000)                    // 2 Seconds
+
+#define DEVICE_DEFAULT_NAME_IN_SERVER_MODE "HHM_DEVICE_TO_SETUP"
+#define DEVICE_DEFAULT_PASSWORD_IN_SERVER_MODE "00000000"
+#define DEVICE_NAME_PREFIX_IN_SERVER_MODE "HHM Devc"
+
+#define COMM_LED 4
+
+//Vayuvedh Government version.
+// RGB Pins...for new PCB Board.
+// Blue and Green pins have been interchanged in the schematic..these are the right ones.
+#define RED_LIGHT_PIN 17
+#define GREEN_LIGHT_PIN 16
+#define BLUE_LIGHT_PIN 18
+
+// LED pins are just like that of Gandhvedh same.
+// #define RED_LIGHT_PIN 17
+// #define RED_LIGHT_PIN 23 //only for the Vayuvedh
+// #define GREEN_LIGHT_PIN 16
+// #define BLUE_LIGHT_PIN 18
+
+// Colors
+#define LED_COLOR_RED 1
+#define LED_COLOR_GREEN 2
+#define LED_COLOR_BLUE 3
+#define LED_COLOR_YELLOW 4
+#define LED_COLOR_RASPBERRY 5
+#define LED_COLOR_WHITE 6
+#define LED_COLOR_BLACK 7
+
+#define FLOAT_INVALID_PARAM_VALUE (-99999.0)
+
+#define MIN_HUM_VALUE_REQD_FOR_MRI_CALC (75.0)
+
+#define FILE_CONTENT_ENC_KEY "ENV1"
+
+#define FORMAT_SPIFFS_IF_FAILED true
+
+// Measured Params Hash Defines (VMP - Viliso Measured Param)
+#define VMP_CO "CO"
+#define VMP_O3 "O3"
+#define VMP_CH4 "CH4"
+#define VMP_CO2 "CO2"
+#define VMP_OFFSET "CO2_TOFFSET"
+#define VMP_HUM "HUM"
+#define VMP_NO2 "NO2"
+#define VMP_NO2_REF1 "NO2_REF1"
+#define VMP_NO2_REF2 "NO2_REF2"
+#define VMP_VOC "VOC"
+#define VOC_COUNT "VOC_COUNT"
+#define VMP_PM10 "PM10"
+#define VMP_PM25 "PM25"
+#define VMP_TEMP "TEMP"
+#define VMP_FIRE "FIRE"
+#define VMP_SMOKE "SMOKE"
+#define VMP_LAT "LAT"
+#define VMP_LON "LON"
+#define VMP_PM1 "PM1"
+#define VMP_NH3 "NH3"
+#define VMP_LPG "LPG"
+#define VMP_RTC "RTC"
+#define VMP_VRI "VRI"
+#define VMP_MRI "MRI"
+#define VMP_AQI_PM10 "PM10"
+#define VMP_AQI_PM25 "PM2.5"
+#define VMP_AQI_CO  "CO"
+#define VMP_AQI_NO2 "NO2"
+#define VMP_AQI_O3 "O3"
+#define VMP_AQI_SO2 "SO2"
+
+#define VMP_NH3OD "NH3OD"
+#define VMP_NH3OD_REF1 "NH3OD_REF1"
+#define VMP_NH3OD_REF2 "NH3OD_REF2"
+
+#define VMP_CO_REF1 "CO_REF1"
+#define VMP_CO_REF2 "CO_REF2"
+#define VMP_CO_ALPHA_T "CO_ALPHA"
+
+#define VMP_NH4 "NH4"
+#define VMP_ALCO "ALCO"
+#define VMP_H2S "H2S"
+#define VMP_H2S_REF1 "H2S_REF1"
+#define VMP_H2S_REF2 "H2S_REF2"
+#define VMP_H2S_SF "H2S_SF"
+#define H2S_OC_REF "H2S_OC_REF"
+#define H2S_ZERO_TEMP "H2S_ZERO_TEMP"
+#define VMP_SO2 "SO2"
+#define VMP_SO2_REF1 "SO2_REF1"
+#define VMP_SO2_REF2 "SO2_REF2"
+#define VMP_SO2_SF "SO2_SF"
+#define SO2_OC_REF "SO2_OC_REF"
+#define SO2_ZERO_TEMP "SO2_ZERO_TEMP"
+#define VMP_O3 "O3"
+#define VMP_O3_REF1 "O3_REF1"
+#define VMP_O3_REF2 "O3_REF2"
+#define VMP_O3_SF "O3_SF"
+#define O3_OC_REF "O3_OC_REF"
+#define O3_ZERO_TEMP "O3_ZERO_TEMP"
+#define VMP_PP_AQI "PPAQI"
+#define VMP_PP_CAQI "PPCAQI"
+#define VMP_AQI "AQI"
+#define VMP_CAQI "CAQI"
+
+#define VMP_LPG_MAX "LPG_MAX_RS"
+#define VMP_TEMP_LPG_MAX "TEMP_LPG_MAX_RS"
+#define VMP_LPG_RAW "RW_LPG"
+
+
+
+#define VMP_TIME "TIME"
+#define VMP_DATE "DATE"
+#define VMP_TIMLOG "TIMELOG"
+
+#define NEWLINE_CHAR '\n'
+
+#define SPIFF_ALERT_SETTINGS_FILE "/AlertSettings.inf"
+#define SPIFF_DEVICE_INFO_FILE "/DeviceInfo.inf"
+#define SPIFF_DEVICE_CALIBRATION_FILE "/CalibrationInfo.inf"
+#define SPIFF_DEVICE_CONNECTION_INFO_FILE "/ConnectionInfo.inf"
+#define SPIFF_DEVICE_MODEL_SENSOR_INFO_FILE "/DeviceModelSensorInfo.inf"
+#define SPIFF_DEVICE_CALIB_VALUE_FILE "/CalibValuesInfo.inf"
+#define SPIFF_DEVICE_VIRUS_RISK_INDEX_INFO_FILE "/VirusRiskIndexInfo.inf"
+#define SPIFF_DEVICE_MOULD_RISK_INDEX_INFO_FILE "/MouldRiskIndexInfo.inf"
+#define SPIFF_DEVICE_AQI_INFO_FILE "/AQIDataInfo.inf"
+#define SPIFF_DEVICE_CURRENT_AQI_INFO_FILE "/CurrentAQIDataInfo.inf"
+
+#define SPIFF_DEVICE_FIRST_BACKUP_SENSORDATA_FILE "/FirstBackupSensorDataInfo.inf"
+#define SPIFF_DEVICE_SECOND_BACKUP_SENSORDATA_FILE "/SecondBackupSensorDataInfo.inf"
+#define SPIFF_DEVICE_THIRD_BACKUP_SENSORDATA_FILE "/ThirdBackupSensorDataInfo.inf"
+#define SPIFF_DEVICE_TEMPORARY_BACKUPDATA_FILE "/TemporaryBackupDataInfo.inf"
+
+
+#define REQUIRED_KEYS_MISSING_IN_MAP "RequiredKeysMissingInMap"
+
+#define V_DEVICE_ID "DeviceID"
+#define V_DEVICE_AUTH "DeviceAuth"
+#define V_DEVICE_NAME "DeviceName"
+#define V_USER_EMAIL_ID "UserEmailID"
+#define V_DEVICE_ROOMTYPE "RoomType"
+#define V_DEVICE_POSTALCODE "PostalCode"
+#define V_SEATS_IN_TOILET "SeatsInToilet"
+#define V_TOILET_ID "ToiletID"
+#define V_TOILET_SECTION "ToiletSection"
+
+#define V_MEASURED_PARAM "MeasuredParam"
+#define V_VALUE "Value"
+#define V_MIN_LIMIT_VAL "MinLimitVal"
+#define V_MAX_LIMIT_VAL "MaxLimitVal"
+#define V_ALERT_MESS "AlertMessage"
+#define V_ALERT_TYPE "AlertType"
+#define V_ALERT_TIME "AlertTime"
+
+#define DEVC_NW_SSID "DevcNwSsid"
+#define DEVC_NW_SSID_PASSWORD "DevcNwSsidPassword"
+#define DEVC_API_URL "DevcApiUrl"
+#define DEVC_SHARE_FW_INFO "ShareFwInfo"
+
+// #define TRUE "true"
+// #define FALSE "false"
+
+#define STR_TRUE "True"
+#define STR_FALSE "False"
+
+// #define FILE_LIMIT_ONE 72
+// #define FILE_LIMIT_TWO 144
+// #define FILE_LIMIT_THREE 216
+
+#define FILE_LIMIT_ONE 65
+#define FILE_LIMIT_TWO 130
+#define FILE_LIMIT_THREE 195
+
+#define CHECK_BACKUP_DATA "CheckForBackedUpData"
+#define INDEXCOUNTAPPENDED "IndexValueAppended"
+#define INDEX_COUNT_OF_SENT_BACKUP_DATA "IndexCountOfSentBackupData"
+#define INDEX_LIMIT_FILE_ONE "IndexLimitForFirstFile"
+#define INDEX_LIMIT_FILE_TWO "IndexLimitForSecondFile"
+#define INDEX_LIMIT_FILE_THREE "IndexLimitForThirdFile"
+#define SQL_ERROR "SQL_ERROR"
+
+// Alert Settings Json Key.
+#define ALERT_SETTING_LOW "Low"
+#define ALERT_SETTING_HIGH "High"
+#define ALERT_SETTING_NOTIFY "Notify"
+
+// Model info Json key.
+#define MODEL_SENSOR_INFO_STEP "Step"
+#define MODEL_SENSOR_INFO_DEF_MAX "DefMax"
+#define MODEL_SENSOR_INFO_DEF_MIN "DefMin"
+#define MODEL_SENSOR_INFO_RANGE_MAX "RangeMax"
+#define MODEL_SENSOR_INFO_RANGE_MIN "RangeMin"
+#define MODEL_SENSOR_INFO_ALERTBASED "AlertBased"
+#define MODEL_SENSOR_INFO_EMERGENCY_ALERT "EmergencyAlert"
+
+// Index Info Json key.
+#define INDEX_COMPONENTS_INFO "IndexComponentsInfo"
+#define INDEX_COMPONENT_MINSCOR "MinScor"
+#define INDEX_COMPONENT_MINSCORVAL "MinScorVal"
+#define INDEX_COMPONENT_MAXSCOR "MaxScor"
+#define INDEX_COMPONENT_MAXSCORVAL "MaxScorVal"
+
+#define ATLEAST_ONE_ALERT_LOG_SENT "ONE_OR_MORE_ALERT_LOGS_SENT_FOR_CURRENT_DEVC_DATA"
+
+#define DEVICE_API_RESPONSE_CODE "code"
+#define DEVICE_API_RESPONSE_SUCCESS_CODE "SUCCESS"
+#define DEVICE_API_RESPONSE_SUCCESS_AFTER_FW_UPGRADE "REG_DONE_OTA_UPD_STATUS_ACCEPTED"
+#define DEVICE_API_RESPONSE_FLAG_AFTER_FW_UPGRADE "IsOtaUpdStatusAccepted"
+#define DEVICE_API_RESPONSE_NEW_DEVC_UPDATES_AVAILABLE "DEVICE_UPDATES_AVAILABLE"
+#define DEVICE_API_RESPONSE_FAILURE_MESSAGE "failuremessage"
+#define DEVICE_API_RESPONSE_HTTP_NOT_OK "HTTP_NOT_OK"
+#define DEVICE_API_RESPONSE_HTTP_REQUEST_FAILED "HTTP_REQUEST_FAILED"
+#define DEVICE_API_RESPONSE_UNKNOWN_STATUS "API_RESPONSE_UNKNOWN_STATUS"
+#define ERR_DESERIALIZE_JSON_FAILED "DESERIALIZE_JSON_FAILED"
+
+#define RES_KEY_OTA_INFO "OTAInfo"
+#define RES_KEY_OTA_FW_ID "FrmwrID"
+#define RES_KEY_OTA_UPD_KEY "UpdateKey"
+
+#define RES_KEY_DEVICE_INFO "DeviceInfo"
+#define RES_KEY_DEVICE_NAME "DeviceName"
+#define RES_KEY_DEVICE_PINCODE "DevicePinCode"
+#define RES_KEY_DEVICE_VICINITY_TYPE "DeviceVicinityType"
+#define RES_KEY_DEVICE_DATA_SENT_INTERVAL "DataSendIntervalTime"
+#define RES_KEY_DEVICE_COUNTRY_CODE "CountryCode"
+
+#define RES_KEY_SETTINGS_INFO "SettingsInfo"
+
+#define DATA_FILTRATION_DELAY "DataSendingInterval"
+
+#define COUNTRY_CODE "CountryCode"
+
+#define RES_KEY_RTC_INFO "RTCInfo"
+#define RES_KEY_RTC_ERROR "isRTCErr"
+#define RES_KEY_DEVC_DT_TM "DevcSentDtTm"
+
+#define RES_KEY_CODE "code"
+#define RES_VAL_CODE_SUCCESS "SUCCESS"
+#define RES_VAL_CODE_FAILED "DEVICE_AUTH_FAILED"
+#define RES_VAL_CODE_INVALID "INVALID_DEVICEID"
+#define RES_VAL_CODE_SETTING "NEW_ALERT_SETTINGS"
+#define RES_VAL_CODE_FWID_OR_UPKEY "INVALID_FRMWRID_OR_UPDTKEY"
+#define RES_VAL_CODE_SERVER_ISSUE "SERVER_EXPERIENCING_ISSUES"
+
+#define RES_KEY_DEV_ID "DeviceID"
+#define RES_KEY_MSG "message"
+
+#define RES__VALUE_DEV_ID
+#define RES_VALUE_MSG
+
+#define DEVICE_API_RESPONSE_FAILURE_MESSAGE "failuremessage"
+#define DEVICE_API_RESPONSE_HTTP_NOT_OK "HTTP_NOT_OK"
+
+#define NO_ALERT "NO_ALERT"
+#define ALERT "ALERT DETECTED"
+#define LPG_ALERT_1 "ALERT_1_DETECTED"
+#define LPG_ALERT_2 "ALERT_2_DETECTED"
+#define LPG_ALERT_3 "ALERT_3_DETECTED"
+#define LPG_ALERT_4 "ALERT_4_DETECTED"
+
+#define STATUS_SUCCESS "SUCCESS"
+#define STATUS_FAILED "FAILED"
+#define HDC_FAILED "HDC_FAILED"
+#define FILE_OPEN_IN_WRITE_MODE_FAILED "CANNOT_OPEN_FILE_IN_WRITE_MODE"
+#define FILE_OPEN_IN_READ_MODE_FAILED "CANNOT_OPEN_FILE_IN_READ_MODE"
+#define FAILED_TO_WRITE "FAILED_TO_WRITE_IN_FILE"
+#define FILE_DOES_NOT_EXIT "FILE_PATH_DOES_NOT_EXIST"
+#define KEY_OR_VALUE_IN_SPIFFS_IS_EMPTY "KEY_OR_VALUE_IN_SPIFFS_IS_EMPTY"
+
+#define ALERT_SETTINGS_MAP_EMPTY "ALERT_SETTINGS_MAP_IS_EMPTY"
+#define CONNECTION_INFO_IS_EMPTY "CONNECTION_INFO_MAP_IS_EMPTY"
+#define INFORMATION_MAP_EMPTY "INFORMATION_MAP_IS_EMPTY"
+#define DEVICE_MODEL_SENSOR_INFO_MAP_EMPTY "DEVICE_MODEL_SENSOR_INFO_MAP_IS_EMPTY"
+#define DEVICE_DATA_INFO_MAP_EMPTY "DEVICE_DATA_INFO_MAP_IS_EMPTY"
+#define CALIB_VALUE_MAP_EMPTY "CALIB_VALUE_MAP_EMPTY"
+#define INDEX_INFO_MAP_EMPTY "INDEX_INFO_MAP_EMPTY"
+
+#define INDEX_INFO_NOT_FOUND_FOR_THIS_PARAM "INDEX_INFO_NOT_FOUND_FOR_THIS_PARAM"
+#define STATUS_INDEX_INFO_NOT_FOUND_FOR_THIS_PARAM "STATUS_INDEX_INFO_NOT_FOUND_FOR_THIS_PARAM"
+#define INDEX_INFO_NOT_APPLICABLE_FOR_THIS_DEVICE "INDEX_INFO_NOT_APPLICABLE_FOR_THIS_DEVICE"
+#define STATUS_INDEX_COMPONENTS_NOT_APPLICABLE "STATUS_INDEX_COMPONENTS_NOT_APPLICABLE"
+#define INVALID_INDEX_TYPE "INVALID_INDEX_TYPE"
+#define ERR_CONVERTING_SINGLE_INDEX_COMPONENT_JSON_STRING "ERR_CONVERTING_SINGLE_INDEX_COMPONENT_JSON_STRING"
+#define REQUIRED_PARAM_VAL_FOR_INDEX_CALC_NOT_FOUND "REQUIRED_PARAM_VAL_FOR_INDEX_CALC_NOT_FOUND"
+#define FAILED_TO_CONNECT "FAILED_TO_CONNECT"
+#define INFORMATION_MAP_EMPTY "INFORMATION_MAP_IS_EMPTY"
+
+#define AP_STATUS_SUCCESS "SUCCESS"
+#define FAILED_MISSING_INFO "FAILED_MISSING_INFO"
+#define FAILED_TO_SET_AP "FAILED_SET_MODE_AP"
+#define FAILED_TO_SET_SOFTAP "FAILED_SET_SOFTAP"
+#define FAILED_TO_INIT_AP_SRVR "FAILED_INIT_AP_SRVR"
+
+#define FAILED_TO_SET_STATION_MODE "FAILED_SET_MODE_STA"
+
+// Pins for PM7003
+#define RXD2 16
+#define TXD2 17
+
+#define H2SPIN 25
+#define SO2PIN 26
+#define O3PIN 33
+
+#define RTC_DATE_TIME_VALID "RTC_DATE_TIME_VALID"
+#define RTC_DATE_TIME_INVALID "RTC_DATE_TIME_INVALID"
+
+#define HSTATUS_OK "OK"
+#define HSTATUS_NOT_OK "NOT_OK"
+
+// BLE status
+#define BLE_STATUS_IDLE "BLE_STATUS_IDLE"
+#define BLE_STATUS_INITED "BLE_STATUS_INITED"
+#define BLE_STATUS_ENABLED "BLE_STATUS_ENABLED"
+#define BLE_STATUS_NUM "BLE_STATUS_NUM"
+#define ISSUE_GETTING_BLE_STATUS "ISSUE_GETTING_BLE_STATUS"
+
+#define STA_STATUS_SUCCESS "SUCCESS"
+#define FAILED_TO_SET_STA "FAILED_SET_MODE_STA"
+
+#define VMP_CO2_INPUT "CO2INPUT"
+#define VMP_TEMP3_INPUT "TEMP3INPUT"
+#define DEVC_MARKED_FOR_CALIBRATION "DEVC_MARKED_FOR_CALIBRATION"
+#define DEVC_GET_OUT_OF_CALIB_MODE "GET_OUT_OF_CALIBRATION_MODE"
+#define DEVICE_API_STEPINPUT        "StepInput"
+#define DVC_PARAM_NOT_FOUND_FOR_CALIB "PARAM_NOT_FOUND_FOR_CALIB"
+#define DEVICE_API_MEASURED_PARAM "MeasuredParam"
+#define DEVICE_API_CALIB_VALUES "CalibValues"
+#define DEVICE_API_CALIB_STATUS "DevcCalibStatus"
+#define DEVICE_API_CALIB_VAL_STEP1INP "Step1Inp"
+#define DEVICE_API_CALIB_VAL_STEP2INP "Step2Inp"
+#define DEVICE_API_CALIB_VAL_STEP3INP "Step3Inp"
+#define DEVICE_API_CALIB_VAL_CO2INP "CO2Input"
+#define DEVICE_API_CALIB_VAL_TEMPRINP "TemprInput"
+#define DEVICE_API_CALIB_VAL_CO2_TEMP_OP "PostCalTemprOutput"
+#define DEVICE_API_CALIB_STATUS_TEMPRSTEP "TemprStep"
+#define DEVICE_API_CALIB_STATUS_STEP1 "Step1"
+#define DEVICE_API_CALIB_STATUS_STEP2 "Step2"
+#define DEVICE_API_CALIB_STATUS_STEP3 "Step3"
+#define DEVICE_API_CALIB_STATUS_CO2 "CO2Step"
+#define DEVICE_API_CALIB_POSTCALOUTPUT "PostCalOutput"
+#define DEVICE_API_SERVER_UTC_DT "SrvrCurrentUTCDtTm"
+#define DEVICE_API_DEVICE_UTC_DT "DevcCurrentUTCDtTm"
+#define DEVICE_API_DEVICE_CURRUTC_TM "CurrentUNIXTimestamp"
+#define DEVICE_API_CALIB_POSTCALSF "PostCalSensitivityFactor"
+#define DEVICE_API_CALIB_STEP1_VOLTAGE "Step1Voltage"
+#define DEVICE_API_CALIB_STEP2_VOLTAGE "Step2Voltage"
+
+#define CALIB_STATUS_OK "OK"
+#define CALIB_STATUS_FAILED "CALIBRATION_FAILED"
+#define CALIBVAL_NOT_WITHIN_TOLERANCE "VAL_NOT_WITHIN_TOLERANCE"
+#define CALIB_SENSOR_NOT_AVAILABLE "SENSOR_NOT_AVAILABLE"
+#define CALIB_SENSOR_NEGATIVE_VOLTAGE_VAL "NEGATIVE_VOLTAGE_VALUE"
+#define CALIB_TIMEOUT_WAITING_STEP_INPUT "TIMEOUT_WAITING_STEP_INPUT"
+#define CALIB_STATUS_ERROR_SETTING_RTC "ERROR_SETTING_RTC"
+#define CALIB_REF_CO2_BELOW_400_PPM "REF_CO2_BELOW_400_PPM"
+#define CALIB_STATUS_SPIFFS_ERROR "SPIFFS_ERROR"
+#define CALIB_QUIT "GET_OUT_OF_CALIBRATION_MODE"
+
+//AQI variable for the calculation
+#define AQI_MAX_FILE_SIZE 25
+#define AQI_CURRENT_MAX_FILE_SIZE 5
+#define AQI_MINIMUM_AQI_FOR_24HRS 18
+#define AQI_MINIMUM_AQI_FOR_8HRS 6
+#define AQI_MINIMUM_AQI_FOR_1HRS 3
+#define AQI_ADEQUATE_DATA_VALUE 11
+#define AQI_HOURLY 0
+#define AQI_DAILY 1
+#define AQI_ERROR_FILE 80
+#define AQI_ERROR_TIME 85
+#define AQI_ERROR_INPUT 90
+#define AQI_POWERTIME_MIN_DAILY 0
+#define AQI_POWERTIME_MAX_DAILY 6
+#define AQI_POWERTIME_MIN_HOURLY 15
+#define AQI_POWERTIME_MAX_HOURLY 60
+#define AQI_VMP_POWER_CUTOFF "POWERCUTOFF"
+
+// New SPIFFS Storing System for AQI edited by Unmesh
+#define SPIFF_REMOVE_OLD_DATA "REMOVED_OLD_DATA"
+#define SPIFF_DATA_READY "READY_TO_SHOW_AQI"
+#define SPIFF_FILE_DELETED "FILE_DELETED"
+#define SPIFF_ERROR_FILE_DELETING "FAILED_TO_DELETE"
+#define SPIFF_FILE_WRITE_ERROR "SPIFFS_ERROR"
+#define SPIFF_NOT_EXIST "FILE_NOT_PRESENT"
+#define SPIFF_ADD_MISS_DATA "ADDED_MISSING_DATA"
+
+#endif // __V_DEFINES_H__
