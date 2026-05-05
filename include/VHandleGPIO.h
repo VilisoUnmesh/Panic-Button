@@ -14,7 +14,13 @@ enum button{
 
 #define ESP32_MODE_SW_PIN   32
 
-#define ESP32_MODE_IOT_NON_IOT_PIN 26
+#define PANIC_BUTTON_PIN 14
+
+#define SOUND_SENSOR_PIN 34
+
+#define BUILDER_BUTTON_PIN 2
+
+#define RELAY_BUTTON_PIN 4
 
 class Button: public DELAY
 {

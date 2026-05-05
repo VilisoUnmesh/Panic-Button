@@ -81,6 +81,9 @@
 // #define BUZZER_PAUSE_DELAY      (5*60*1000)         //@ 5 min (in Ms)
 #define BUZZER_PAUSE_DELAY      (5*60*1000)         //@ 5 min (in Ms) // Testing
 
+#define PANIC_BUTTON_DEBOUNCE_DELAY (3 * 60 * 1000)    //@ 3 min (in Ms)
+// #define PANIC_BUTTON_DEBOUNCE_DELAY (30 * 1000)    //@ 3 min (in Ms)
+
 class DELAY
 {
 public:

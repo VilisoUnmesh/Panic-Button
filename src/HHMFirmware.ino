@@ -69,6 +69,8 @@ TaskHandle_t SensorReadTaskHandle;
 // Task handles
 TaskHandle_t ButtonTaskHandle;
 
+// Queue handle
+QueueHandle_t buttonQueue;
 
 
 // bool gbIsConnectedToWifi = false;
@@ -82,6 +84,10 @@ bool isBTInitialized = false;
 
 // Flag to check if the device is in Calibration Mode
 bool isIOTDevice = false;
+
+bool isSOSButtonPressed = false;
+bool isPanicButtonPressed = false;
+bool isAlertSentforPanic = false;
 
 // Flag for Firing the getAlertSettingsFromServer if the Alert Settings are found empty in SPIFFS.
 // or if the getAlertSettingsFromServer API has never been fired then.If the Alert Settings are retreived/written successfully from/in SPIFFS,
@@ -121,8 +127,10 @@ DELAY objDataFiltrationDelay;
 DELAY objAlertProcess;
 DELAY objOtaUpdate;
 
+DELAY objRelayActionDelay;
+
 esp32 esp32State;
-esp32 buzzerState;
+
 // DELAY objAPModeDelay;
 DELAY objBTModeDelay;
 DELAY objSendBackedUpData;
@@ -130,6 +138,8 @@ DELAY objSendBackedUpData;
 DELAY objCalibrationProcess;
 DELAY objCalibrationWindow;
 DELAY objinvokeCalibStepInfoAgain;
+
+DELAY objPanicButtonDebounceDelay;
 
 // RTC Correction will be done every 24 hrs.
 DELAY objRTCcorrectionDelay;
@@ -188,6 +198,9 @@ String StateBle = "";
 String deviceIDToCheckForMissingInfo = "";
 bool isDevicesDetailsMissing = false;
 bool isBTEnabled = false;
+
+bool isNoiseLatched = false;     // Noise-triggered alarm latch
+bool isResetInProgress = false;  // Prevent retrigger until release
 
 // These functions have parameters passed in them so its declared here as function prototype.
 void fillIndexInfoMapForParam(String instrParam, std::map<String, CVSingleIndexComponentInfo> &mapIndexInfo);
@@ -395,6 +408,112 @@ class OnConnectAndDisconnectDevice : public NimBLEServerCallbacks
   }
 };
 
+// ISR
+void IRAM_ATTR buttonISR() {
+  int state = digitalRead(PANIC_BUTTON_PIN);
+  xQueueSendFromISR(buttonQueue, &state, NULL);
+}
+
+// Task: Handle button events (send alert)
+void Task_ButtonHandler(void * pvParameters){
+  int btnState;
+  const int HOLD_TIME = 3000; // 3 seconds
+  unsigned long pressStartTime = 0;
+  bool alertSent = false;
+
+  // ===== SOUND CONFIG =====
+  const float VREF = 3.3;
+  float dbThreshold = 85.0;
+  unsigned long lastSoundTrigger = 0;
+  int noiseCount = 0;
+  
+  for (;;) {
+    //========== BUTTON HANDLING ==========
+      btnState = digitalRead(PANIC_BUTTON_PIN);
+
+      if (btnState == LOW) { // Button pressed
+          if (pressStartTime == 0) {
+              pressStartTime = millis(); // Start timer
+          }
+
+          unsigned long pressDuration = millis() - pressStartTime;
+
+          if (!alertSent && pressDuration >= HOLD_TIME && !isResetInProgress) {
+              alertSent = true;
+              isSOSButtonPressed = true;
+
+              Serial.println("Panic Button Pressed for 3s - Sending Alert!");
+          }
+
+          // 🔹 SHORT PRESS → RESET NOISE ALARM
+          if (isNoiseLatched)
+          {
+              Serial.println("Noise Alarm Reset by Button");
+
+              isNoiseLatched = false;
+              isResetInProgress = true;  // block retrigger
+          }
+      } 
+      else { // Button released
+          pressStartTime = 0;
+          alertSent = false;
+          isSOSButtonPressed = false;
+
+          isResetInProgress = false;
+          // Serial.println("Panic Button Released");
+
+          digitalWrite(BUILDER_BUTTON_PIN, LOW);
+          // Serial.println("LED OFF");
+      }
+
+      // ========= SOUND SENSOR LOGIC =========
+
+      int adcValue = analogRead(SOUND_SENSOR_PIN);
+      float voltageValue = adcValue / 4095.0 * VREF;
+      float dbValue = voltageValue * 50.0;
+
+      // Serial.print("dB: ");
+      // Serial.println(dbValue);
+
+      // 🔹 Multi-sample confirmation (reduces false triggers)
+      if (dbValue > dbThreshold)
+      {
+          noiseCount++;
+      }
+      else
+      {
+          noiseCount = 0;
+      }
+
+      // 🔹 Trigger only if loud for few cycles + cooldown
+      if (noiseCount >= 3 && !isNoiseLatched && !isResetInProgress)
+      {
+          Serial.println("🔊 LOUD NOISE DETECTED!");
+
+          isNoiseLatched = true;   // latch ON
+          noiseCount = 0;
+      }
+
+      if (isSOSButtonPressed)
+      {
+          // Button panic (existing behavior)
+          digitalWrite(RELAY_BUTTON_PIN, HIGH);
+      }
+      else if (isNoiseLatched)
+      {
+          // Noise-triggered latch (no timeout!)
+          digitalWrite(RELAY_BUTTON_PIN, HIGH);
+      }
+      else
+      {
+          digitalWrite(RELAY_BUTTON_PIN, LOW);
+      }
+
+      vTaskDelay(10 / portTICK_PERIOD_MS); // Poll every 10ms
+  }
+}
+
+
 void setup()
 {  
   Serial.begin(115200); // Imp: Match Baud Rate with Monitor Speed present in Ini File
@@ -442,7 +561,7 @@ void setup()
   if (mapConnectionInfo[DEVC_NW_SSID].length() <= 0)
   {
 
-    mapConnectionInfo[DEVC_NW_SSID] = "Viliso_2.4G";
+    mapConnectionInfo[DEVC_NW_SSID] = "Viliso_2.5G";
     mapConnectionInfo[DEVC_NW_SSID_PASSWORD] = "shekhar19";
   }
 
@@ -458,261 +577,185 @@ void setup()
   // Read Alert Settings from SPIFF File if it is present there
   readAlertSettingsFromFile(mapAlertSettings);
 
-  // String strMeasuredParam = VMP_LPG;
-  // String strSingleParamAlertSetting = "{\"Low\": null, \"High\": 2.0, \"Notify\": true}";
+  // Serial.println("User as selected the IOT Type so initializing all the required function and WIFI with BLE.");
 
-  // CVSingleAlertSetting lobjSingleAlertSetting;
+  // Set the max datasets of sensor data that can be stored (108) in SPIFFS, when the wifi is down for the First File.
+  mapCalibrationInfo[INDEX_LIMIT_FILE_ONE] = FILE_LIMIT_ONE;
+  // For the Second File this limit will be (216).
+  mapCalibrationInfo[INDEX_LIMIT_FILE_TWO] = FILE_LIMIT_TWO;
+  // For the Third File this limit will be (324) which will be the max limit.
+  mapCalibrationInfo[INDEX_LIMIT_FILE_THREE] = FILE_LIMIT_THREE;
 
-  // if( lobjSingleAlertSetting.initializeObjectFromJsonString(strSingleParamAlertSetting) ) {
-  //   // Fill the alert setting in global map to be used later
-  //   mapAlertSettings[strMeasuredParam] = lobjSingleAlertSetting;
-  // } else {
-  //   Serial.println( "Should not happen. Error while converting Json String for Measured Param [" + 
-  //     strMeasuredParam + "] to Alert Settings object." );
-  //     // Skip this alert setting              
-  // }
 
-  // writeAlertSettingsToFile(mapAlertSettings);
+  // Do not write in if condition.Else it takes the OLD URL stored in SPIFFS.
+  mapConnectionInfo[DEVC_API_URL] = DEVICE_API_URL_VALUE;
 
-  buzzerState.setCurrentState(ESP32_BUZZER_ALERT_ON);
+  #ifdef DEVICE
+    // Vivek: Now going to set Device ID & Auth Key during first calibration process
+    // if( mapDeviceInfo.find(V_DEVICE_ID) == mapDeviceInfo.end() ) {
+    mapDeviceInfo[V_DEVICE_ID] = DEVICE; // Macro, check VDefines.h for it's value
+    //}
 
-  isIOTDevice = readDigitalPins();
+    // if( mapDeviceInfo.find(V_DEVICE_AUTH) == mapDeviceInfo.end() ) {
+    mapDeviceInfo[V_DEVICE_AUTH] = KEY; // Macro, check VDefines.h for it's value
+    //}
+    // TODO: End: Delete this Block Once CRM is implemented.
+    writeDeviceInfoToFile(mapDeviceInfo);
 
-  #if defined(IOT)
-  {
-    isIOTDevice = true;
-  }
-  #elif defined(BUZZER)
-  {
-    isIOTDevice = false;
-  }
+    Serial.println("Device ID and Device auth written in Spiffs");
   #endif
 
-  if(isIOTDevice)
-  {
-    Serial.println("User as selected the IOT Type so initializing all the required function and WIFI with BLE.");
-
-    // Set the max datasets of sensor data that can be stored (108) in SPIFFS, when the wifi is down for the First File.
-    mapCalibrationInfo[INDEX_LIMIT_FILE_ONE] = FILE_LIMIT_ONE;
-    // For the Second File this limit will be (216).
-    mapCalibrationInfo[INDEX_LIMIT_FILE_TWO] = FILE_LIMIT_TWO;
-    // For the Third File this limit will be (324) which will be the max limit.
-    mapCalibrationInfo[INDEX_LIMIT_FILE_THREE] = FILE_LIMIT_THREE;
-
-    // // Initialize all Sensors
-    sensor_initAllSensors();
-    
-
-    // Do not write in if condition.Else it takes the OLD URL stored in SPIFFS.
-    mapConnectionInfo[DEVC_API_URL] = DEVICE_API_URL_VALUE;
-
-    #ifdef DEVICE
-      // Vivek: Now going to set Device ID & Auth Key during first calibration process
-      // if( mapDeviceInfo.find(V_DEVICE_ID) == mapDeviceInfo.end() ) {
-      mapDeviceInfo[V_DEVICE_ID] = DEVICE; // Macro, check VDefines.h for it's value
-      //}
-
-      // if( mapDeviceInfo.find(V_DEVICE_AUTH) == mapDeviceInfo.end() ) {
-      mapDeviceInfo[V_DEVICE_AUTH] = KEY; // Macro, check VDefines.h for it's value
-      //}
-      // TODO: End: Delete this Block Once CRM is implemented.
-      writeDeviceInfoToFile(mapDeviceInfo);
-
-      Serial.println("Device ID and Device auth written in Spiffs");
-    #endif
-
-    // Debug print the values present in the above map
-    debugPrintConnectionAndDeviceInfoFromGlobalMap();
-    
-    deviceIDToCheckForMissingInfo = mapDeviceInfo[V_DEVICE_ID];
-
-    if (deviceIDToCheckForMissingInfo.length() <= 0)
-    {
-      // if the device ID is missing then set this flag to true.
-      isDevicesDetailsMissing = true;
-    }
-    else
-    {
-      isDevicesDetailsMissing = false;
-    }
-
-    // Chcek if all necessary Deviceinfo and all connectioninfo are present.
-    if (!ifAllDeviceConnectionConfigPresent())
-    {
-
-      if (mapDeviceInfo.find(V_DEVICE_ID) == mapDeviceInfo.end() ||
-          mapDeviceInfo.find(V_DEVICE_AUTH) == mapDeviceInfo.end())
-      {
-        // If Device ID & Auth not present
-        esp32State.setCurrentState(ESP32_MISSING_CONFIG);
-        Serial.println("HHM-PT: Missing Device ID & Auth Key. Please configure.");
-      }
-      else if (mapConnectionInfo.find(DEVC_NW_SSID) == mapConnectionInfo.end() ||
-              mapConnectionInfo.find(DEVC_NW_SSID_PASSWORD) == mapConnectionInfo.end() ||
-              mapDeviceInfo.find(V_DEVICE_NAME) == mapDeviceInfo.end())
-      {
-        esp32State.setCurrentState(ESP32_WIFI_NOT_CONNECTED);
-        Serial.println("HHM-PT: Missing WiFi config. Please configure.");
-      }
-    }
-    else
-    {
-      // Serial.println("Firmware here.");
-      // Connect to WiFi as required information is present
-      if (connectToWifi(mapConnectionInfo[DEVC_NW_SSID], mapConnectionInfo[DEVC_NW_SSID_PASSWORD]) != STATUS_SUCCESS)
-      {
-        // Could not connect to WiFi. Need to connect to Access Point Mode
-        esp32State.setCurrentState(ESP32_WIFI_NOT_CONNECTED);
-      }
-      else
-      {
-        // when the wifi is connected stop the bluetooth advertizing.
-        // NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
-        // pAdvertising->stop();
-        // BLEDevice::getAdvertising()->stop();
-
-        // Connected to WiFI (i.e STA Mode)
-        esp32State.setCurrentState(ESP32_WIFI_CONNECTED);
-
-        // Once the Wifi is connected after reboot, send the backed up data immediately if any.
-        gbSendBackedUpData = true;
-        // Also the interval to send Backed Up Data will be of 1 minute so that there won't be any load on the Server.
-        objSendBackedUpData.setDelay(BACK_UP_DATA_INTERVAL);
-      }
-    }
-
-    if (esp32State.getCurrentState() == ESP32_WIFI_NOT_CONNECTED)
-    {
-      if (isDevicesDetailsMissing == true)
-      {
-        // if the device ID is missing and the flag is true then make the LED red.
-        esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
-        // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
-      }
-      else
-      {
-
-        BluetoothIntial();
-
-        if (isBTEnabled == true)
-        {
-
-          // if the Bluetooth is turned on and the bluetooth state is BLE_STATUS_ENABLED then start the advertizing.
-          NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
-          pAdvertising->start();
-
-          // set the delay for bluetooth.
-          objBTModeDelay.setDelay(ESP32_BT_MODE_DELAY);
-          esp32State.setCurrentState(ESP32_BLUETOOTH_ENABLED);
-          // Set the color of LED to Blue
-          // setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
-        }
-        else
-        {
-          esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
-          // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
-        }
-      }
-
-      // // Switch device to Access Point (AP) mode if WiFi connection failed.
-      //     lstrResult = switchDeviceToAPServerMode(mapDeviceInfo);
-
-      //     if (lstrResult != AP_STATUS_SUCCESS)
-      //     {
-      //       esp32State.setCurrentState(ESP32_AP_NOT_CONNECTED);
-
-      //       Serial.println("Not able to connect to AP Server, nor in WiFi Mode. Please check ESP32.");
-
-      //       // Keep LED Off to Indicate that the device is neither connected to WiFi nor is in AP Server Mode
-      //       // digitalWrite(COMM_LED, LOW); // TODO: Show appropriate RGB color
-      //       setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
-      //     }
-      //     else
-      //     {
-      //       objAPModeDelay.setDelay(ESP32_AP_MODE_DELAY);
-      //       esp32State.setCurrentState(ESP32_AP_CONNECTED);
-      //       // Set the color of LED to Blue
-      //       setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
-
-    }
-    else if (esp32State.getCurrentState() == ESP32_WIFI_CONNECTED)
-    {
-      // This API will be fired first on reboot of the device only if DEVC_SHARE_FW_INFO Flag is true, meaning OTA is completed successfully.Hence, check for the Flag.
-      if (mapCalibrationInfo[DEVC_SHARE_FW_INFO])
-      {
-
-        SendStatusForOTAUpdate();
-      }
-
-      // Register the device in order to save device info (OR Re-register, if
-      // some of the info has changed in case the device was in AP mode)2
-      lstrResult = registerDevice(mapConnectionInfo, mapDeviceInfo, mapCalibrationInfo);
-
-      // Fetch Alert (user) setting from Server, if WifI connedtion is available and
-      // store it into SPIFFS. If WifI connedtion is not available, read from SPIFFS.
-      fillAlertSettingsMap();
-
-      // String strMeasuredParam = VMP_LPG;
-      // String strSingleParamAlertSetting = "{\"Low\": null, \"High\": 2.0, \"Notify\": true}";
-
-      // CVSingleAlertSetting lobjSingleAlertSetting;
-
-      // if( lobjSingleAlertSetting.initializeObjectFromJsonString(strSingleParamAlertSetting) ) {
-      //   // Fill the alert setting in global map to be used later
-      //   mapAlertSettings[strMeasuredParam] = lobjSingleAlertSetting;
-      // } else {
-      //   Serial.println( "Should not happen. Error while converting Json String for Measured Param [" + 
-      //     strMeasuredParam + "] to Alert Settings object." );
-      //     // Skip this alert setting              
-      // }
-
-      // Fetch Model Senosor (company setting & default range) setting from Server, if WifI available
-      // and store it into SPIFFS, otherwise read from SPIFFS.
-      fillDeviceModelSensorInfoMap();
-
-      // Set the color of LED to Green
-      // setSpecifiedIndicatorColorForLED(LED_COLOR_GREEN);
-
-      // Set the time during the initialization itself as the battery might be re-inserted again and the time might have got reset.
-      FiregetCurrentUTCDateTime();
-    }
-
-    // Since its decided by user and sent from webpage, retreive from map.
-    DataSendTimeInterval = mapCalibrationInfo[DATA_FILTRATION_DELAY];
-    if (DataSendTimeInterval == 0)
-    {
-      // Hard code it as 'one' ie, One minute because then if its a freshly flashed device, interval will be zero, and data will be sent to server in microseconds.
-      DataSendTimeInterval = 1;
-    }
-    objDataFiltrationDelay.setDelay(DataSendTimeInterval * 60 * 1000);
+  // Debug print the values present in the above map
+  debugPrintConnectionAndDeviceInfoFromGlobalMap();
   
+  deviceIDToCheckForMissingInfo = mapDeviceInfo[V_DEVICE_ID];
+
+  if (deviceIDToCheckForMissingInfo.length() <= 0)
+  {
+    // if the device ID is missing then set this flag to true.
+    isDevicesDetailsMissing = true;
   }
   else
   {
-    // Initialize all Sensors
-    sensor_initAllSensors();
-
-    readAlertSettingsFromFile(mapAlertSettings);
-
-    String strMeasuredParam = VMP_LPG;
-    String strSingleParamAlertSetting = "{\"Low\": null, \"High\": 5.0, \"Notify\": true}";
-
-    CVSingleAlertSetting lobjSingleAlertSetting;
-
-    if( lobjSingleAlertSetting.initializeObjectFromJsonString(strSingleParamAlertSetting) ) {
-      // Fill the alert setting in global map to be used later
-      mapAlertSettings[strMeasuredParam] = lobjSingleAlertSetting;
-    } else {
-      Serial.println( "Should not happen. Error while converting Json String for Measured Param [" + 
-        strMeasuredParam + "] to Alert Settings object." );
-        // Skip this alert setting              
-    }
-
-    debugPrintAlertSettingsFromGlobalMap(); // TODO: Comment after testing
-
-    esp32State.setCurrentState(ESP32_NON_IOT_MODE);
+    isDevicesDetailsMissing = false;
   }
 
+  // Chcek if all necessary Deviceinfo and all connectioninfo are present.
+  if (!ifAllDeviceConnectionConfigPresent())
+  {
+
+    if (mapDeviceInfo.find(V_DEVICE_ID) == mapDeviceInfo.end() ||
+        mapDeviceInfo.find(V_DEVICE_AUTH) == mapDeviceInfo.end())
+    {
+      // If Device ID & Auth not present
+      esp32State.setCurrentState(ESP32_MISSING_CONFIG);
+      Serial.println("HHM-PT: Missing Device ID & Auth Key. Please configure.");
+    }
+    else if (mapConnectionInfo.find(DEVC_NW_SSID) == mapConnectionInfo.end() ||
+            mapConnectionInfo.find(DEVC_NW_SSID_PASSWORD) == mapConnectionInfo.end() ||
+            mapDeviceInfo.find(V_DEVICE_NAME) == mapDeviceInfo.end())
+    {
+      esp32State.setCurrentState(ESP32_WIFI_NOT_CONNECTED);
+      Serial.println("HHM-PT: Missing WiFi config. Please configure.");
+    }
+  }
+  else
+  {
+    // Serial.println("Firmware here.");
+    // Connect to WiFi as required information is present
+    if (connectToWifi(mapConnectionInfo[DEVC_NW_SSID], mapConnectionInfo[DEVC_NW_SSID_PASSWORD]) != STATUS_SUCCESS)
+    {
+      // Could not connect to WiFi. Need to connect to Access Point Mode
+      esp32State.setCurrentState(ESP32_WIFI_NOT_CONNECTED);
+    }
+    else
+    {
+      // when the wifi is connected stop the bluetooth advertizing.
+      // NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
+      // pAdvertising->stop();
+      // BLEDevice::getAdvertising()->stop();
+
+      // Connected to WiFI (i.e STA Mode)
+      esp32State.setCurrentState(ESP32_WIFI_CONNECTED);
+
+      // Once the Wifi is connected after reboot, send the backed up data immediately if any.
+      gbSendBackedUpData = true;
+      // Also the interval to send Backed Up Data will be of 1 minute so that there won't be any load on the Server.
+      objSendBackedUpData.setDelay(BACK_UP_DATA_INTERVAL);
+    }
+  }
+
+  if (esp32State.getCurrentState() == ESP32_WIFI_NOT_CONNECTED)
+  {
+    if (isDevicesDetailsMissing == true)
+    {
+      // if the device ID is missing and the flag is true then make the LED red.
+      esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
+      // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
+    }
+    else
+    {
+
+      BluetoothIntial();
+
+      if (isBTEnabled == true)
+      {
+
+        // if the Bluetooth is turned on and the bluetooth state is BLE_STATUS_ENABLED then start the advertizing.
+        NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
+        pAdvertising->start();
+
+        // set the delay for bluetooth.
+        objBTModeDelay.setDelay(ESP32_BT_MODE_DELAY);
+        esp32State.setCurrentState(ESP32_BLUETOOTH_ENABLED);
+        // Set the color of LED to Blue
+        // setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
+      }
+      else
+      {
+        esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
+        // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
+      }
+    }
+
+    // // Switch device to Access Point (AP) mode if WiFi connection failed.
+    //     lstrResult = switchDeviceToAPServerMode(mapDeviceInfo);
+
+    //     if (lstrResult != AP_STATUS_SUCCESS)
+    //     {
+    //       esp32State.setCurrentState(ESP32_AP_NOT_CONNECTED);
+
+    //       Serial.println("Not able to connect to AP Server, nor in WiFi Mode. Please check ESP32.");
+
+    //       // Keep LED Off to Indicate that the device is neither connected to WiFi nor is in AP Server Mode
+    //       // digitalWrite(COMM_LED, LOW); // TODO: Show appropriate RGB color
+    //       setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
+    //     }
+    //     else
+    //     {
+    //       objAPModeDelay.setDelay(ESP32_AP_MODE_DELAY);
+    //       esp32State.setCurrentState(ESP32_AP_CONNECTED);
+    //       // Set the color of LED to Blue
+    //       setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
+
+  }
+  else if (esp32State.getCurrentState() == ESP32_WIFI_CONNECTED)
+  {
+    // This API will be fired first on reboot of the device only if DEVC_SHARE_FW_INFO Flag is true, meaning OTA is completed successfully.Hence, check for the Flag.
+    if (mapCalibrationInfo[DEVC_SHARE_FW_INFO])
+    {
+
+      SendStatusForOTAUpdate();
+    }
+
+    // Register the device in order to save device info (OR Re-register, if
+    // some of the info has changed in case the device was in AP mode)2
+    lstrResult = registerDevice(mapConnectionInfo, mapDeviceInfo, mapCalibrationInfo);
+
+    // Fetch Alert (user) setting from Server, if WifI connedtion is available and
+    // store it into SPIFFS. If WifI connedtion is not available, read from SPIFFS.
+    fillAlertSettingsMap();
+
+    // Fetch Model Senosor (company setting & default range) setting from Server, if WifI available
+    // and store it into SPIFFS, otherwise read from SPIFFS.
+    fillDeviceModelSensorInfoMap();
+
+    // Set the color of LED to Green
+    // setSpecifiedIndicatorColorForLED(LED_COLOR_GREEN);
+
+    // Set the time during the initialization itself as the battery might be re-inserted again and the time might have got reset.
+    FiregetCurrentUTCDateTime();
+  }
+
+  // Since its decided by user and sent from webpage, retreive from map.
+  DataSendTimeInterval = mapCalibrationInfo[DATA_FILTRATION_DELAY];
+  if (DataSendTimeInterval == 0)
+  {
+    // Hard code it as 'one' ie, One minute because then if its a freshly flashed device, interval will be zero, and data will be sent to server in microseconds.
+    DataSendTimeInterval = 1;
+  }
+  objDataFiltrationDelay.setDelay(DataSendTimeInterval * 60 * 1000);
+  
   // Defining Alert checking interval, but firing interval
   // of any alarm is dependent on that particular item.
   objAlertProcess.setDelay(ALERT_PROCESSING_DELAY);
@@ -726,16 +769,6 @@ void setup()
 
   objReadSensorReadingDelay.setDelay(SENSOR_READING_DELAY);
 
-  // Create a task that will run the buzzer based on levels
-  xTaskCreate(
-    BuzzerTask,          // Function that implements the task
-    "Buzzer Task",       // Name of the task
-    1000,                // Stack size in words
-    NULL,                // Task input parameter
-    1,                   // Priority of the task
-    &BuzzerTaskHandle    // Task handle
-  );
-
   xTaskCreate(
     LEDTask,          // Function that implements the task
     "Led Task",       // Name of the task
@@ -743,6 +776,23 @@ void setup()
     NULL,                // Task input parameter
     1,                   // Priority of the task
     &LedTaskHandle    // Task handle
+  );
+
+  // Create queue
+  buttonQueue = xQueueCreate(5, sizeof(int));
+
+  // Attach interrupt
+  attachInterrupt(digitalPinToInterrupt(PANIC_BUTTON_PIN), buttonISR, CHANGE);
+
+  // Create task
+  xTaskCreatePinnedToCore(
+    Task_ButtonHandler,
+    "ButtonHandler",
+    4096,
+    NULL,
+    1,
+    NULL,
+    1
   );
 
   //  xTaskCreate(
@@ -760,104 +810,210 @@ void setup()
 
 void loop()
 {
+  // String lstrResult = "";
 
-  if(isIOTDevice)
+  // See if DeviceId or Auth Key need to be read or not.
+  ReadDeviceIDAuthKey();
+
+  // Read the Rtc Time and update the variable/array every two second.
+  // lstrRTCResult = ReadRTCTime(getstrRtcDateTime, getstrRtcDate, getstrRtcTime);
+
+  // if (esp32State.getCurrentState() == ESP32_AP_CONNECTED)
+  if (esp32State.getCurrentState() == ESP32_BLUETOOTH_ENABLED)
   {
-    // String lstrResult = "";
+    // Device is AP Server Mode.
+    // Listen to client requests
+    // handleAPModeClient();
 
-    // See if DeviceId or Auth Key need to be read or not.
-    ReadDeviceIDAuthKey();
-
-    // Read the Rtc Time and update the variable/array every two second.
-    lstrRTCResult = ReadRTCTime(getstrRtcDateTime, getstrRtcDate, getstrRtcTime);
-
-    // if (esp32State.getCurrentState() == ESP32_AP_CONNECTED)
-    if (esp32State.getCurrentState() == ESP32_BLUETOOTH_ENABLED)
+    // If all basic config is present and AP time out period is over.
+    // if (ifAllBasicConfigPresent() && objAPModeDelay.isTimeOut())
+    if (ifAllBasicConfigPresent() && objBTModeDelay.isTimeOut())
     {
-      // Device is AP Server Mode.
-      // Listen to client requests
-      // handleAPModeClient();
-
-      // If all basic config is present and AP time out period is over.
-      // if (ifAllBasicConfigPresent() && objAPModeDelay.isTimeOut())
-      if (ifAllBasicConfigPresent() && objBTModeDelay.isTimeOut())
+      // isWebPageAccessed Flag is made false as the device has crossed 5 minute interval time.
+      isWebPageAccessed = false;
+      // Retry WiFi connectivity
+      if (connectToWifi(mapConnectionInfo[DEVC_NW_SSID],
+                        mapConnectionInfo[DEVC_NW_SSID_PASSWORD]) == STATUS_SUCCESS)
       {
-        // isWebPageAccessed Flag is made false as the device has crossed 5 minute interval time.
-        isWebPageAccessed = false;
-        // Retry WiFi connectivity
-        if (connectToWifi(mapConnectionInfo[DEVC_NW_SSID],
-                          mapConnectionInfo[DEVC_NW_SSID_PASSWORD]) == STATUS_SUCCESS)
+        Serial.println("ESP32: moved to WiFi mode again");
+        // Set the flag
+        esp32State.setCurrentState(ESP32_WIFI_CONNECTED);
+        
+        // The most important call is 'coming out of AP Mode on first Reboot'.
+        // Because there the SPIFFS might be empty as device never got connected to Wifi so these API's
+        // ie.fillAlertSettingsMap, fillDeviceModelSensorInfoMap, fillVirusRiskIndexInfoMap,  fillMouldRiskIndexInfoMap,
+        // will be fired in the above condition only if the SPIFFS doesn't have any Info of it.
+
+        if (mapCalibrationInfo[DEVC_SHARE_FW_INFO])
         {
-          Serial.println("ESP32: moved to WiFi mode again");
-          // Set the flag
-          esp32State.setCurrentState(ESP32_WIFI_CONNECTED);
-          
-          // The most important call is 'coming out of AP Mode on first Reboot'.
-          // Because there the SPIFFS might be empty as device never got connected to Wifi so these API's
-          // ie.fillAlertSettingsMap, fillDeviceModelSensorInfoMap, fillVirusRiskIndexInfoMap,  fillMouldRiskIndexInfoMap,
-          // will be fired in the above condition only if the SPIFFS doesn't have any Info of it.
 
-          if (mapCalibrationInfo[DEVC_SHARE_FW_INFO])
-          {
+          SendStatusForOTAUpdate();
+        }
 
-            SendStatusForOTAUpdate();
-          }
+        // Register the Device, may be its first time registration after Reboot.
+        // registerDevice(mapConnectionInfo, mapDeviceInfo, mapCalibrationInfo);
 
-          // Register the Device, may be its first time registration after Reboot.
-          // registerDevice(mapConnectionInfo, mapDeviceInfo, mapCalibrationInfo);
+        // if (FiregetAlertSettingsFromServerAgain)
+        // {
 
-          if (FiregetAlertSettingsFromServerAgain)
-          {
+        //   // Fetch Alert (user) setting from Server again.
+        //   fillAlertSettingsMap();
+        // }
+        // else
+        // {
 
-            // Fetch Alert (user) setting from Server again.
-            fillAlertSettingsMap();
-          }
-          else
-          {
+        //   Serial.println("Alert Settings already stored in SPIFFS.\r\n");
+        // }
 
-            Serial.println("Alert Settings already stored in SPIFFS.\r\n");
-          }
+        if (FiregetDeviceModelSensorInfoFromServerAgain)
+        {
 
-          if (FiregetDeviceModelSensorInfoFromServerAgain)
-          {
-
-            // Fetch Model Senosor (company setting & default range) setting from Server again
-            fillDeviceModelSensorInfoMap();
-          }
-          else
-          {
-
-            Serial.println("Device Model Info already stored in SPIFFS.\r\n");
-          }
-
-          // if the wifi is connected then stop the bluetooth advertizing.
-          BluetoothDeinital();
-
-          // Ideally once the Wifi has come up after the Internet went down, the backed up data should be sent immediately if any.Sometimes the wifi signal is only present
-          // And there is no internet as such so unnecessarily the backup data will be sent every minute and the response will be HTTP_REQUEST_FAILED.
-          // Again there will be unnecessary load on the Server so send the Backed up data only after the data/Alerts API Response is successfull.
-
-          // Set the color of LED to Green
-          // setSpecifiedIndicatorColorForLED(LED_COLOR_GREEN);
+          // Fetch Model Senosor (company setting & default range) setting from Server again
+          fillDeviceModelSensorInfoMap();
         }
         else
         {
-          // If not successfull, try again after timeout period.
-          // objAPModeDelay.setDelay(ESP32_AP_MODE_DELAY);
-          // Serial.printf("ESP32: Tried WiFi, not successfull, ");
-          // // Move to AP Mode again
+
+          Serial.println("Device Model Info already stored in SPIFFS.\r\n");
+        }
+
+        // if the wifi is connected then stop the bluetooth advertizing.
+        BluetoothDeinital();
+
+        // Ideally once the Wifi has come up after the Internet went down, the backed up data should be sent immediately if any.Sometimes the wifi signal is only present
+        // And there is no internet as such so unnecessarily the backup data will be sent every minute and the response will be HTTP_REQUEST_FAILED.
+        // Again there will be unnecessary load on the Server so send the Backed up data only after the data/Alerts API Response is successfull.
+
+        // Set the color of LED to Green
+        // setSpecifiedIndicatorColorForLED(LED_COLOR_GREEN);
+      }
+      else
+      {
+        // If not successfull, try again after timeout period.
+        // objAPModeDelay.setDelay(ESP32_AP_MODE_DELAY);
+        // Serial.printf("ESP32: Tried WiFi, not successfull, ");
+        // // Move to AP Mode again
+        // if (switchDeviceToAPServerMode(mapDeviceInfo) ==
+        //     AP_STATUS_SUCCESS)
+        // {
+        //   Serial.println("moved to AP-Mode again.\r\n");
+        // }
+        // else
+        // {
+        //   Serial.println("failed to move to AP-Mode also.\r\n");
+        // }
+        // If not successfull, try again after timeout period.
+        objBTModeDelay.setDelay(ESP32_BT_MODE_DELAY);
+
+        if (isDevicesDetailsMissing == true)
+        {
+          // if the device ID is missing and the flag is true then Make the LED red.
+          esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
+          // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
+        }
+        else
+        {
+          if (isBTEnabled == true)
+          {
+            // if the Bluetooth is turned on and the bluetooth state is BLE_STATUS_ENABLED then start the advertizing.
+            NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
+            pAdvertising->start();
+            Serial.println("Bluetooth Enabled.\r\n");
+          }
+          else
+          {
+            Serial.println("failed to Enable Bluetooth.\r\n");
+          }
+        }
+      }
+    }
+  }
+  else if (esp32State.getCurrentState() == ESP32_WIFI_CONNECTED)
+  {
+    // If Device is connected to Wifi
+    // Check if any Http Post Request Failed because of WiFi connectivity.Even on first HTTP Fail, since esp32State.isTimeOut() is true, because
+    // The Timer has not been set yet, on first HTTP Fail of data itself the attempt of connectivity will be done.So, it doesn't matter if the data Interval
+    // Is increased, the attempt to connect will be of 1 minute only.But it will go on forever if txStatus doesn't become SUCCESS and that depends on data Interval.
+    // Hence registerDevice fillDeviceModelSensorInfoMap will be unncessarily fired till txStatus doesn't become SUCCESS, which is a burden on the server.So these APIs won't be fired
+    // on HTTP_REQUEST_FAILED as before that they have been fired anyways and data(eg. device model) is already in SPIFFS. The most important call 'coming out of AP Mode on first Reboot'
+    // Because there the SPIFFS might be empty as device never got connected to Wifi so these API's will be fired in the above condition only.Exception is fillAlertSettingsMap, fillVirusRiskIndexInfoMap,
+    // fillMouldRiskIndexInfoMap as it is a very critical case as its used to calculate alerts.
+    // So if the SPIFFS never has any alert settings or RiskIndexInfo, then fire the getAlertSettingsFromServer API, getVirusRiskIndexInfoFromServer API, getMouldRiskIndexInfoFromServer API and fill the SPIFFS otherwise don't.
+
+    if (ifAllBasicConfigPresent() &&
+        txStatus.equals(DEVICE_API_RESPONSE_HTTP_REQUEST_FAILED) &&
+        esp32State.isTimeOut())
+    {
+      // i.e Flag is set, but in reality WiFi not connected
+      Serial.println("ESP32: WiFi Connectivity error in STA Mode");
+      // Try to connect to WiFi again
+      if (connectToWifi(mapConnectionInfo[DEVC_NW_SSID],
+                        mapConnectionInfo[DEVC_NW_SSID_PASSWORD]) == STATUS_SUCCESS)
+      {
+        // if the wifi is connected then stop the bluetooth advertizing.
+        NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
+        pAdvertising->stop();
+
+
+        // If success, reset the no of attempt.
+        esp32State.resetAttemptNo();
+        // Set the flag
+        esp32State.setCurrentState(ESP32_WIFI_CONNECTED);
+
+        // This API will be fired first on reboot of the device only if DEVC_SHARE_FW_INFO Flag is true, meaning OTA is completed successfully.Hence, check for the Flag.
+        if (mapCalibrationInfo[DEVC_SHARE_FW_INFO])
+        {
+          SendStatusForOTAUpdate();
+        }
+
+        // if (FiregetAlertSettingsFromServerAgain)
+        // {
+
+        //   // Fetch Alert (user) setting from Server again.
+        //   fillAlertSettingsMap();
+        // }
+        // else
+        // {
+
+        //   Serial.println("Alert Settings already stored in SPIFFS.\r\n");
+        // }
+
+        // Ideally once the Wifi has come up after the Internet went down, the backed up data should be sent immediately if any.Sometimes the wifi signal is only present
+        // And there is no internet as such so unnecessarily the backup data will be sent every minute and the response will be HTTP_REQUEST_FAILED.
+        // Again there will be unnecessary load on the Server so send the Backed up data only after the data/Alerts API Response is successfull.
+
+        // Set the color of LED to Green
+        // setSpecifiedIndicatorColorForLED(LED_COLOR_GREEN);
+        Serial.println("ESP32: WiFi reconnected");
+      }
+      else
+      {
+        // If not succeed, increase no of attempt.
+        esp32State.increaseAttemptNo();
+
+        // If max attempt
+        if (esp32State.isMaxAttempt())
+        {
+          esp32State.resetAttemptNo();
+          Serial.println("ESP32: Max attempt to reconnect WiFi");
+
+          // // Switch to AP mode
           // if (switchDeviceToAPServerMode(mapDeviceInfo) ==
           //     AP_STATUS_SUCCESS)
           // {
-          //   Serial.println("moved to AP-Mode again.\r\n");
+          // Set the flag
+          //   esp32State.setCurrentState(ESP32_AP_CONNECTED);
+          //   // Set the color of LED to Blue
+          //   setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
+          //   // Set the Delay period, during which ESP32 will be in AP Mode only
+          //   objAPModeDelay.setDelay(ESP32_AP_MODE_DELAY);
+          //   Serial.println("ESP32: Switched to AP mode");
           // }
           // else
           // {
-          //   Serial.println("failed to move to AP-Mode also.\r\n");
+          //   esp32State.setCurrentState(ESP32_AP_NOT_CONNECTED);
+          //   setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
           // }
-          // If not successfull, try again after timeout period.
-          objBTModeDelay.setDelay(ESP32_BT_MODE_DELAY);
-
           if (isDevicesDetailsMissing == true)
           {
             // if the device ID is missing and the flag is true then Make the LED red.
@@ -866,211 +1022,12 @@ void loop()
           }
           else
           {
-            if (isBTEnabled == true)
-            {
-              // if the Bluetooth is turned on and the bluetooth state is BLE_STATUS_ENABLED then start the advertizing.
-              NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
-              pAdvertising->start();
-              Serial.println("Bluetooth Enabled.\r\n");
-            }
-            else
-            {
-              Serial.println("failed to Enable Bluetooth.\r\n");
-            }
-          }
-        }
-      }
-    }
-    else if (esp32State.getCurrentState() == ESP32_WIFI_CONNECTED)
-    {
-      // If Device is connected to Wifi
-      // Check if any Http Post Request Failed because of WiFi connectivity.Even on first HTTP Fail, since esp32State.isTimeOut() is true, because
-      // The Timer has not been set yet, on first HTTP Fail of data itself the attempt of connectivity will be done.So, it doesn't matter if the data Interval
-      // Is increased, the attempt to connect will be of 1 minute only.But it will go on forever if txStatus doesn't become SUCCESS and that depends on data Interval.
-      // Hence registerDevice fillDeviceModelSensorInfoMap will be unncessarily fired till txStatus doesn't become SUCCESS, which is a burden on the server.So these APIs won't be fired
-      // on HTTP_REQUEST_FAILED as before that they have been fired anyways and data(eg. device model) is already in SPIFFS. The most important call 'coming out of AP Mode on first Reboot'
-      // Because there the SPIFFS might be empty as device never got connected to Wifi so these API's will be fired in the above condition only.Exception is fillAlertSettingsMap, fillVirusRiskIndexInfoMap,
-      // fillMouldRiskIndexInfoMap as it is a very critical case as its used to calculate alerts.
-      // So if the SPIFFS never has any alert settings or RiskIndexInfo, then fire the getAlertSettingsFromServer API, getVirusRiskIndexInfoFromServer API, getMouldRiskIndexInfoFromServer API and fill the SPIFFS otherwise don't.
-
-      if (ifAllBasicConfigPresent() &&
-          txStatus.equals(DEVICE_API_RESPONSE_HTTP_REQUEST_FAILED) &&
-          esp32State.isTimeOut())
-      {
-        // i.e Flag is set, but in reality WiFi not connected
-        Serial.println("ESP32: WiFi Connectivity error in STA Mode");
-        // Try to connect to WiFi again
-        if (connectToWifi(mapConnectionInfo[DEVC_NW_SSID],
-                          mapConnectionInfo[DEVC_NW_SSID_PASSWORD]) == STATUS_SUCCESS)
-        {
-          // if the wifi is connected then stop the bluetooth advertizing.
-          NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
-          pAdvertising->stop();
-
-
-          // If success, reset the no of attempt.
-          esp32State.resetAttemptNo();
-          // Set the flag
-          esp32State.setCurrentState(ESP32_WIFI_CONNECTED);
-
-          // This API will be fired first on reboot of the device only if DEVC_SHARE_FW_INFO Flag is true, meaning OTA is completed successfully.Hence, check for the Flag.
-          if (mapCalibrationInfo[DEVC_SHARE_FW_INFO])
-          {
-            SendStatusForOTAUpdate();
-          }
-
-          if (FiregetAlertSettingsFromServerAgain)
-          {
-
-            // Fetch Alert (user) setting from Server again.
-            fillAlertSettingsMap();
-          }
-          else
-          {
-
-            Serial.println("Alert Settings already stored in SPIFFS.\r\n");
-          }
-
-          // Ideally once the Wifi has come up after the Internet went down, the backed up data should be sent immediately if any.Sometimes the wifi signal is only present
-          // And there is no internet as such so unnecessarily the backup data will be sent every minute and the response will be HTTP_REQUEST_FAILED.
-          // Again there will be unnecessary load on the Server so send the Backed up data only after the data/Alerts API Response is successfull.
-
-          // Set the color of LED to Green
-          // setSpecifiedIndicatorColorForLED(LED_COLOR_GREEN);
-          Serial.println("ESP32: WiFi reconnected");
-        }
-        else
-        {
-          // If not succeed, increase no of attempt.
-          esp32State.increaseAttemptNo();
-
-          // If max attempt
-          if (esp32State.isMaxAttempt())
-          {
-            esp32State.resetAttemptNo();
-            Serial.println("ESP32: Max attempt to reconnect WiFi");
-
-            // // Switch to AP mode
-            // if (switchDeviceToAPServerMode(mapDeviceInfo) ==
-            //     AP_STATUS_SUCCESS)
-            // {
-            // Set the flag
-            //   esp32State.setCurrentState(ESP32_AP_CONNECTED);
-            //   // Set the color of LED to Blue
-            //   setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
-            //   // Set the Delay period, during which ESP32 will be in AP Mode only
-            //   objAPModeDelay.setDelay(ESP32_AP_MODE_DELAY);
-            //   Serial.println("ESP32: Switched to AP mode");
-            // }
-            // else
-            // {
-            //   esp32State.setCurrentState(ESP32_AP_NOT_CONNECTED);
-            //   setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
-            // }
-            if (isDevicesDetailsMissing == true)
-            {
-              // if the device ID is missing and the flag is true then Make the LED red.
-              esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
-              // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
-            }
-            else
-            {
-              // Serial.println("Initial the BLE2");
-              // initial the BLE Since the Device is no connecting to the WIFI
-              BluetoothIntial();
-
-              if (isBTEnabled == true)
-              {
-                // if the Bluetooth is turned on and the bluetooth state is BLE_STATUS_ENABLED then start the advertizing.
-                NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
-                pAdvertising->start();
-                esp32State.setCurrentState(ESP32_BLUETOOTH_ENABLED);
-                // Set the color of LED to Blue
-                // setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
-                objBTModeDelay.setDelay(ESP32_BT_MODE_DELAY);
-              }
-              else
-              {
-                esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
-                // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
-                
-              }
-            }
-          }
-        }
-        // Set the Delay period again
-        esp32State.setDelay(RETRY_WIFI_CONN_DELAY);
-      }
-    }
-    else
-    {
-      // Device is neither connected to WiFi nor is in AP Server Mode
-      // Serial.println("Neither connected to WiFi nor in AP Server Mode, please check ESP32");
-      // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
-
-      // Try AP mode again, if all basic info present.
-      if (ifAllBasicConfigPresent())
-      {
-        // if (switchDeviceToAPServerMode(mapDeviceInfo) ==
-        //     AP_STATUS_SUCCESS)
-        // {
-        //   // Set the flag
-        //   esp32State.setCurrentState(ESP32_AP_CONNECTED);
-        //   // Set the color of LED to Blue
-        //   setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
-        //   Serial.println("ESP32: Switched to AP mode from blank state");
-        // }
-        if (isDevicesDetailsMissing == true)
-        {
-          // if the device ID is missing and the flag is true then Make the LED red.
-          esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
-          // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
-        }
-        else
-        {
-          // Serial.println("Initial the BLE3");
-          // initial the BLE Since the Device is no connecting to the WIFI
-          BluetoothIntial();
-
-          if (isBTEnabled == true)
-          {
-
-            // if the Bluetooth is turned on and the bluetooth state is BLE_STATUS_ENABLED then start the advertizing.
-            NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
-            pAdvertising->start();
-            esp32State.setCurrentState(ESP32_BLUETOOTH_ENABLED);
-            // Set the color of LED to Blue
-            // setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
-          }
-        }
-      }
-    }
-    
-    if (gpio_readGPIO() == ESP32_MODE_SW_ENABLED)
-    {
-    // Move to AP Mode, if its in STA mode
-      // if (esp32State.getCurrentState() != ESP32_AP_CONNECTED)
-      // start advertizing if the bluetooth is ON.
-      if (esp32State.getCurrentState() != ESP32_BLUETOOTH_ENABLED)
-      {
-        if (isDevicesDetailsMissing == true)
-        {
-          // if the device ID is missing and the flag is true then Make the LED red.
-          esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
-          // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
-        }
-        else
-        {
-
-          if(!isBTEnabled)
-          {
-            Serial.println("BLE is not Initial, so initializing the BLE");
+            // Serial.println("Initial the BLE2");
             // initial the BLE Since the Device is no connecting to the WIFI
             BluetoothIntial();
 
             if (isBTEnabled == true)
             {
-              Serial.println("Starting the Server and flag ");
               // if the Bluetooth is turned on and the bluetooth state is BLE_STATUS_ENABLED then start the advertizing.
               NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
               pAdvertising->start();
@@ -1082,309 +1039,251 @@ void loop()
             else
             {
               esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
-            }
-          }
-          else
-          {
-            Serial.println("BLE is Initail, So not need of Initalization");
-          }
-          
-        }
-      }
-
-      if(buzzerState.getCurrentState() == ESP32_BUZZER_ALERT_OFF)
-      {
-        buzzerState.setCurrentState(ESP32_BUZZER_ALERT_ON);
-      }
-    }
-    else if(gpio_readGPIO() == DOUBLE_PRESS_DETECTED)
-    {
-      Serial.println("Reset for Alert Button is Press");
-      if(buzzerState.getCurrentState() == ESP32_BUZZER_ALERT_ON)
-      {
-        buzzerState.setCurrentState(ESP32_BUZZER_ALERT_OFF);
-        objBuzzerStatusDelay.setDelay(BUZZER_PAUSE_DELAY);
-      }
-
-    }
-
-    //Check for the Alert Buzzer On or OFF
-    if(buzzerState.getCurrentState() == ESP32_BUZZER_ALERT_OFF)
-    {
-      if(objBuzzerStatusDelay.isTimeOut())
-      {
-        buzzerState.setCurrentState(ESP32_BUZZER_ALERT_ON);
-      }
-    }
-
-    // If all config are present, then only process sensor's data
-    if (ifAllBasicConfigPresent())
-    {
-
-      String lstrResult = "";
-
-      // If it is the interval for Daily 24 hour task, then do those tasks
-      // first. (Note: Currently there is only one task to get updated
-      // alertSettings, but we can have more tasks in future)
-      if ((millis() - glngDailyCommonTaskTimer) > DAILY_COMMON_TASK_INTERVAL)
-      {
-        // Register the Device, may be its first time registration after Reboot.
-        registerDevice(mapConnectionInfo, mapDeviceInfo, mapCalibrationInfo);
-
-        // Fill alert settings map by getting from server.
-        // Also save in SPIFFS if successfully retrieved from server.
-        // If alert settings not received successfully from server then retrieve
-        // the same from SPIFFS (if already saved earlier in SPIFFS).
-        fillAlertSettingsMap();
-
-        // Fill Device Model SensorInfo map by getting from server.
-        // Also save in SPIFFS if successfully retrieved from server.
-        // If Device Model SensorInfo not received successfully from server then retrieve
-        // the same from SPIFFS (if already saved earlier in SPIFFS).
-        fillDeviceModelSensorInfoMap();
-
-        // Note the current time in the DailyTaskTimer
-        glngDailyCommonTaskTimer = millis();
-      }
-
-      // Start comment from here.
-      // Get Sensor Readings
-      // If the Webpage ie.192.168.4.1 is Accessed when the device is in AP Mode, then do not read sensor data.
-      // Otherwise, the wifi scannning doesn't work if sensor reading is done simulataneously.
-      if (!isWebPageAccessed)
-      {
-        if(objReadSensorReadingDelay.isTimeOut())
-        {
-          objReadSensorReadingDelay.setDelay(IOT_SENSOR_READING_DELAY);
-          // Get Sensor Readings..we might comment this too in calibration mode, for now let it be as it is.
-          sensor_getSensorReadings(mapDeviceValues);
-        }
-
-        // For Calibration Mode, we are blocking executing of SendDeviceData and SendAlerts API even alerts wont be calculated.
-        if (!isDevcinCalibrationMode)
-        {
-
-          // Calculate Avg and other Statistics @ 1Min interval and send to server
-          if (objDataFiltrationDelay.isTimeOut())
-          {
-            // Since its decided by user and sent from webpage, retreive from map.
-            DataSendTimeInterval = mapCalibrationInfo[DATA_FILTRATION_DELAY];
-            if (DataSendTimeInterval == 0)
-            {
-              // Hard code it as 'one' ie, One minute because then if its a freshly flashed device, interval will be zero, and data will be sent to server in microseconds.
-              // Also retreive the interval again from Map because user can change data interval any time, so pick the updated data interval.No need to reboot device.
-              DataSendTimeInterval = 15;
-            }
-            if (DataLackflag == 1 && manipulationflag == 0)
-            {
-              objDataFiltrationDelay.setDelay((DataSendTimeInterval * 60 * 1000) - 30 * 1000);
-              manipulationflag = 1;
-            }
-            else if (DataLackflag == 2)
-            {
-              objDataFiltrationDelay.setDelay(DataSendTimeInterval * 60 * 1000);
-              DataLackflag = 0;
-              manipulationflag = 0;
-            }
-            else
-            {
-              objDataFiltrationDelay.setDelay(DataSendTimeInterval * 60 * 1000);
-            }
-
-            // Calculate avg value and copy to buffer
-            sensor_calculateNCollectReadings(mapDeviceValues);
-
-            // Send to Server
-            Serial.println("Normal Data sending to Server");
-
-            // Also store the RTC Status in a separate variable so that there is no timing mismatch for RTC status for storing backup data.
-            lstrRTCResDeviceData = lstrRTCResult;
-            isBackLogData = false;
-            txStatus = sendDeviceDataToServer(mapConnectionInfo, mapDeviceInfo, mapDeviceValues, getstrRtcDateTime, lstrRTCResDeviceData, isBackLogData);
-            // If we get HTTP failed when there is no wifi, and RTC time is not corrupted, then save the sensor data in SPIFFS.
-            // if ((txStatus == DEVICE_API_RESPONSE_HTTP_REQUEST_FAILED) && (lstrRTCResDeviceData == RTC_DATE_TIME_VALID))
-            // {
-            //   // Start checking for Backed Up Data only when the gbCheckForBackedUpData flag is true after flashing new code.
-            //   gbCheckForBackedUpData = true;
-            //   mapCalibrationInfo[CHECK_BACKUP_DATA] = 1;
-            //   Serial.println("The check for BackUp Data Flag has been made true");
-            //   writeCalibrationInfoToFile(mapCalibrationInfo);
-            //   // Now the wifi has gone down, so then do not send backed up data.
-            //   gbSendBackedUpData = false;
-            //   SaveSensorDataInSPIFFS(getstrRtcDate, getstrRtcTime);
-            // }
-
-            // Since the data interval is changed according to the user preferance, send the backup data immediately after Device Data is sent successfully.
-            // In this way, even if data interval is for 30-45 mins, if Device Data is sent successfully, then send backup data immediately too.
-            if (!gbSendBackedUpData)
-            {
-
-              if (txStatus == DEVICE_API_RESPONSE_SUCCESS_CODE)
-              {
-                // Once the Wifi has come up after the Internet went down, send the backed up data immediately if any.
-                gbSendBackedUpData = true;
-              }
-            }
-
-            // Print Time in Min
-            Serial.println();
-            // Read the current RTC time and display it on serial.
-            PrintRtcTime(getstrRtcDateTime, UNIXTimeStamp);
-            Serial.print("Time(Min): ");
-            Serial.println(millis() / DATA_SERIAL_DISPLAY_DELAY);
-          }
-
-          // Check all Alarms and if there is any valid case, fire it and also trigger a normal data send to server
-          if (objAlertProcess.isTimeOut())
-          {
-            objAlertProcess.setDelay(AlertSendTimeInterval * 15 * 1000);
-
-            AlertStatus = alert_handleAllActiveAlerts(mapConnectionInfo, mapDeviceInfo, mapAlertSettings, mapDeviceValues, mapDeviceModelSensorInfo, getstrRtcDateTime, getAlertTime, lstrRTCResult);
-
-            if (AlertStatus == STATUS_SUCCESS)
-            {
-              Serial.println("Sending Data to Server after sending Alert");
-
-              isBackLogData = false;
-              txStatus = sendDeviceDataToServer(mapConnectionInfo, mapDeviceInfo, mapDeviceValues, getAlertTime, lstrRTCResult, isBackLogData);
-
-              // Since the data interval is changed according to the user preferance, send the backup data immediately after successful data after alerts too.
-              // In this way, even if data interval is for 30-45 mins, if data after alerts is successfull, then send backup data immediately too.
-              if (!gbSendBackedUpData)
-              {
-
-                if (txStatus == DEVICE_API_RESPONSE_SUCCESS_CODE)
-                {
-                  // Once the Wifi has come up after the Internet went down, send the backed up data immediately if any.
-                  gbSendBackedUpData = true;
-                }
-              }
-            }
-          }
-
-          // Check for OTA updates at every OTA_UPDATION_DELAY interval
-          if (objOtaUpdate.isTimeOut())
-          {
-            objOtaUpdate.setDelay(OTA_UPDATION_DELAY);
-
-            if (image_isNewFWAvailable())
-            {
-
-              Serial.println("New FW is available for updates.");
-              // Now ask for clearance to download the new bin.
-              if (image_getClearanceToDownloadBin(mapConnectionInfo, mapDeviceInfo) == STATUS_SUCCESS)
-              {
-
-                // Got clearance, now download vi-bin file.
-                image_upgradeFirmware();
-              }
-              else
-              {
-                Serial.println("Didn't receive clearance from Server to download vi-bin file.");
-              }
-            }
-          }
-        }
-        else
-        {
-
-          if (objCalibrationProcess.isTimeOut())
-          {
-
-            objCalibrationProcess.setDelay(CALIBRATION_PROCESSING_DELAY);
-
-            // Do not send any other API while calibration of 2 step gas is going ON.
-            if (!BlockCaliAPIfor2StepGas)
-            {
-              // The Device has been set to Calibration Mode.Start executing those APIs of calibration now.
-              MoveDevicetoCalibrationMode();
-            }
-            else
-            {
-              // TODO: Need to check if this fun again points to 2 Step gas again and again.
-              BeginSensorCalibration(mapCalibrationInfo, mapCalibrationSensorValueInfo, mapConnectionInfo, mapDeviceInfo, MeasuredParamName, UserInputStep1Val, UserInputStep2Val, UserInputStep3Val, CalibStepNumber, Step1StatusInfo, Step2StatusInfo, Step3StatusInfo, PostCalCalibOutput);
-            }
-            // Start the timer at the start itself ie. acknowledgement part and once ack is sent it is not executed again.So the timer too won't be reset again, so that there won't be immediate timeout in the void loop.
-            if (objCalibrationWindow.isTimeOut())
-            {
-
-              // Various conditions to Fire Timeout API are written in the function below.
-              FireTimeoutforCalibration();
+              // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
+              
             }
           }
         }
       }
-    }
-
-    // Check if any CLI request...don't comment it for now.
-    // cli_processCMD(mapDeviceInfo, mapCalibrationInfo, mapCalibrationSensorValueInfo);
-
-    // Start checking for Backed Up Data on First HTTP Fail, which means there is backed Up Data where CHECK_BACKUP_DATA is also made true.
-    // Once the Wifi comes up, then send the Backed Up Data at every 3 Second if CHECK_BACKUP_DATA is true.
-    // if (mapCalibrationInfo[CHECK_BACKUP_DATA])
-    // {
-
-    //   gbCheckForBackedUpData = true;
-    // }
-    // else
-    // {
-
-    //   gbCheckForBackedUpData = false;
-    // }
-    // if (gbCheckForBackedUpData && gbSendBackedUpData && objSendBackedUpData.isTimeOut() && !isDevcinCalibrationMode)
-    // {
-
-    //   // If Wifi has come up and the CHECK_BACKUP_DATA is true then only send the Back Up Data after every 1 minute.
-    //   RetrieveAndSendSensorDataFromSPIFFS();
-    //   objSendBackedUpData.setDelay(BACK_UP_DATA_INTERVAL);
-    // }
-
-    // RTC will be set again after completing 24 hrs period so that there won't be a lag in time.
-    if (objRTCcorrectionDelay.isTimeOut())
-    {
-      objRTCcorrectionDelay.setDelay(RTC_CORRECTION_DELAY);
-      FiregetCurrentUTCDateTime();
+      // Set the Delay period again
+      esp32State.setDelay(RETRY_WIFI_CONN_DELAY);
     }
   }
   else
   {
-    // See if DeviceId or Auth Key need to be read or not.
-    ReadDeviceIDAuthKey();
+    // Device is neither connected to WiFi nor is in AP Server Mode
+    // Serial.println("Neither connected to WiFi nor in AP Server Mode, please check ESP32");
+    // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
 
-    if(objReadSensorReadingDelay.isTimeOut())
+    // Try AP mode again, if all basic info present.
+    if (ifAllBasicConfigPresent())
     {
-      objReadSensorReadingDelay.setDelay(SENSOR_READING_DELAY);
-      // Get Sensor Readings..we might comment this too in calibration mode, for now let it be as it is.
-      sensor_getSensorReadings(mapDeviceValues);
-    }
-
-    //Reset butoon for the ALert to Check
-    if(gpio_readGPIO() == ESP32_MODE_SW_ENABLED)
-    {
-      Serial.println("Button is Press for AP Mode");
-    }
-    else if(gpio_readGPIO() == DOUBLE_PRESS_DETECTED)
-    {
-      Serial.println("Reset for Alert Button is Press");
-      if(buzzerState.getCurrentState() == ESP32_BUZZER_ALERT_ON)
+      // if (switchDeviceToAPServerMode(mapDeviceInfo) ==
+      //     AP_STATUS_SUCCESS)
+      // {
+      //   // Set the flag
+      //   esp32State.setCurrentState(ESP32_AP_CONNECTED);
+      //   // Set the color of LED to Blue
+      //   setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
+      //   Serial.println("ESP32: Switched to AP mode from blank state");
+      // }
+      if (isDevicesDetailsMissing == true)
       {
-        buzzerState.setCurrentState(ESP32_BUZZER_ALERT_OFF);
-        objBuzzerStatusDelay.setDelay(BUZZER_PAUSE_DELAY);
-        Serial.println("Timer Set for the BUZZER OFF");
+        // if the device ID is missing and the flag is true then Make the LED red.
+        esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
+        // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
       }
-
-    }
-
-    //Check for the Alert Buzzer On or OFF
-    if(buzzerState.getCurrentState() == ESP32_BUZZER_ALERT_OFF)
-    {
-      //If the Reset Time is Done Then again Set the Alert HIGH
-      if(objBuzzerStatusDelay.isTimeOut())
+      else
       {
-        buzzerState.setCurrentState(ESP32_BUZZER_ALERT_ON);
+        // Serial.println("Initial the BLE3");
+        // initial the BLE Since the Device is no connecting to the WIFI
+        BluetoothIntial();
+
+        if (isBTEnabled == true)
+        {
+
+          // if the Bluetooth is turned on and the bluetooth state is BLE_STATUS_ENABLED then start the advertizing.
+          NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
+          pAdvertising->start();
+          esp32State.setCurrentState(ESP32_BLUETOOTH_ENABLED);
+          // Set the color of LED to Blue
+          // setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
+        }
       }
     }
   }
+  
+  if (gpio_readGPIO() == ESP32_MODE_SW_ENABLED)
+  {
+  // Move to AP Mode, if its in STA mode
+    // if (esp32State.getCurrentState() != ESP32_AP_CONNECTED)
+    // start advertizing if the bluetooth is ON.
+    if (esp32State.getCurrentState() != ESP32_BLUETOOTH_ENABLED)
+    {
+      if (isDevicesDetailsMissing == true)
+      {
+        // if the device ID is missing and the flag is true then Make the LED red.
+        esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
+        // setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
+      }
+      else
+      {
+
+        if(!isBTEnabled)
+        {
+          Serial.println("BLE is not Initial, so initializing the BLE");
+          // initial the BLE Since the Device is no connecting to the WIFI
+          BluetoothIntial();
+
+          if (isBTEnabled == true)
+          {
+            Serial.println("Starting the Server and flag ");
+            // if the Bluetooth is turned on and the bluetooth state is BLE_STATUS_ENABLED then start the advertizing.
+            NimBLEAdvertising *pAdvertising = pServer->getAdvertising();
+            pAdvertising->start();
+            esp32State.setCurrentState(ESP32_BLUETOOTH_ENABLED);
+            // Set the color of LED to Blue
+            // setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
+            objBTModeDelay.setDelay(ESP32_BT_MODE_DELAY);
+          }
+          else
+          {
+            esp32State.setCurrentState(ESP32_BLUETOOTH_NOT_ENABLED);
+          }
+        }
+        else
+        {
+          Serial.println("BLE is Initail, So not need of Initalization");
+        }
+        
+      }
+    }
+
+  }
+
+  // If all config are present, then only process sensor's data
+  if (ifAllBasicConfigPresent())
+  {
+
+    String lstrResult = "";
+
+    // If it is the interval for Daily 24 hour task, then do those tasks
+    // first. (Note: Currently there is only one task to get updated
+    // alertSettings, but we can have more tasks in future)
+    if ((millis() - glngDailyCommonTaskTimer) > DAILY_COMMON_TASK_INTERVAL)
+    {
+      // Register the Device, may be its first time registration after Reboot.
+      registerDevice(mapConnectionInfo, mapDeviceInfo, mapCalibrationInfo);
+
+      // Fill alert settings map by getting from server.
+      // Also save in SPIFFS if successfully retrieved from server.
+      // If alert settings not received successfully from server then retrieve
+      // the same from SPIFFS (if already saved earlier in SPIFFS).
+      // fillAlertSettingsMap();
+
+      // Fill Device Model SensorInfo map by getting from server.
+      // Also save in SPIFFS if successfully retrieved from server.
+      // If Device Model SensorInfo not received successfully from server then retrieve
+      // the same from SPIFFS (if already saved earlier in SPIFFS).
+      fillDeviceModelSensorInfoMap();
+
+      // Note the current time in the DailyTaskTimer
+      glngDailyCommonTaskTimer = millis();
+    }
+
+    // Start comment from here.
+    // Get Sensor Readings
+    // If the Webpage ie.192.168.4.1 is Accessed when the device is in AP Mode, then do not read sensor data.
+    // Otherwise, the wifi scannning doesn't work if sensor reading is done simulataneously.
+    if (!isWebPageAccessed)
+    {
+
+      // For Calibration Mode, we are blocking executing of SendDeviceData and SendAlerts API even alerts wont be calculated.
+      if (!isDevcinCalibrationMode)
+      {
+        // Check for OTA updates at every OTA_UPDATION_DELAY interval
+        if (objOtaUpdate.isTimeOut())
+        {
+          objOtaUpdate.setDelay(OTA_UPDATION_DELAY);
+
+          if (image_isNewFWAvailable())
+          {
+
+            Serial.println("New FW is available for updates.");
+            // Now ask for clearance to download the new bin.
+            if (image_getClearanceToDownloadBin(mapConnectionInfo, mapDeviceInfo) == STATUS_SUCCESS)
+            {
+
+              // Got clearance, now download vi-bin file.
+              image_upgradeFirmware();
+            }
+            else
+            {
+              Serial.println("Didn't receive clearance from Server to download vi-bin file.");
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if((isSOSButtonPressed || isNoiseLatched) && !isAlertSentforPanic)
+  {
+
+    isAlertSentforPanic = true;
+
+    mapDeviceValues.clear();
+    mapDeviceValues[VMP_LPG] = 10;
+
+    alert_handleAllActiveAlerts_for_Panic(mapConnectionInfo, mapDeviceInfo, mapAlertSettings, mapDeviceModelSensorInfo, true);
+
+    sendDeviceDataToServer(mapConnectionInfo, mapDeviceInfo, mapDeviceValues, getstrRtcDateTime, lstrRTCResDeviceData, isBackLogData);
+
+    
+
+    // 🔌 RELAY ON (panic start)
+    // digitalWrite(RELAY_BUTTON_PIN, HIGH);
+
+    objPanicButtonDebounceDelay.setDelay(PANIC_BUTTON_DEBOUNCE_DELAY);
+  }
+  else if( (isSOSButtonPressed || isNoiseLatched) && isAlertSentforPanic)
+  {
+    if( objPanicButtonDebounceDelay.isTimeOut() )
+    {
+      mapDeviceValues.clear();
+      mapDeviceValues[VMP_LPG] = 10;
+
+      alert_handleAllActiveAlerts_for_Panic(mapConnectionInfo, mapDeviceInfo, mapAlertSettings, mapDeviceModelSensorInfo, true);
+
+      // sendDeviceDataToServer(mapConnectionInfo, mapDeviceInfo, mapDeviceValues, getstrRtcDateTime, lstrRTCResDeviceData, isBackLogData);
+      // 🔌 RELAY stays ON
+      // digitalWrite(RELAY_BUTTON_PIN, HIGH);
+
+      objPanicButtonDebounceDelay.setDelay(PANIC_BUTTON_DEBOUNCE_DELAY);
+    }
+  }
+  else if(isAlertSentforPanic && (!isSOSButtonPressed || !isNoiseLatched))
+  {
+
+    isAlertSentforPanic = false;
+
+    mapDeviceValues.clear();
+    mapDeviceValues[VMP_LPG] = 1;
+
+    // 🔌 RELAY OFF (panic cleared)
+    // digitalWrite(RELAY_BUTTON_PIN, LOW);
+
+    alert_handleAllActiveAlerts_for_Panic(mapConnectionInfo, mapDeviceInfo, mapAlertSettings, mapDeviceModelSensorInfo, false);
+
+    sendDeviceDataToServer(mapConnectionInfo, mapDeviceInfo, mapDeviceValues, getstrRtcDateTime, lstrRTCResDeviceData, isBackLogData);
+
+    
+  }
+
+  // Check if any CLI request...don't comment it for now.
+  // cli_processCMD(mapDeviceInfo, mapCalibrationInfo, mapCalibrationSensorValueInfo);
+
+  // Start checking for Backed Up Data on First HTTP Fail, which means there is backed Up Data where CHECK_BACKUP_DATA is also made true.
+  // Once the Wifi comes up, then send the Backed Up Data at every 3 Second if CHECK_BACKUP_DATA is true.
+  // if (mapCalibrationInfo[CHECK_BACKUP_DATA])
+  // {
+
+  //   gbCheckForBackedUpData = true;
+  // }
+  // else
+  // {
+
+  //   gbCheckForBackedUpData = false;
+  // }
+  // if (gbCheckForBackedUpData && gbSendBackedUpData && objSendBackedUpData.isTimeOut() && !isDevcinCalibrationMode)
+  // {
+
+  //   // If Wifi has come up and the CHECK_BACKUP_DATA is true then only send the Back Up Data after every 1 minute.
+  //   RetrieveAndSendSensorDataFromSPIFFS();
+  //   objSendBackedUpData.setDelay(BACK_UP_DATA_INTERVAL);
+  // }
+
+  // RTC will be set again after completing 24 hrs period so that there won't be a lag in time.
 
 } //***************************End of loop()*************************
 

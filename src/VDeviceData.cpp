@@ -320,26 +320,26 @@ String sendDeviceDataToServer(std::map<String, String>& inMapConnectionInfo,
 
           }
 
-          // Check for new Alert Settings too simultaneously.
-          if( objJSONResponse.containsKey(RES_KEY_SETTINGS_INFO) == true ) {
+          // // Check for new Alert Settings too simultaneously.
+          // if( objJSONResponse.containsKey(RES_KEY_SETTINGS_INFO) == true ) {
 
-            Serial.println("New Alert Settings set by the user.Saving them accordingly.");             
-            strSPIFFSretVal = fillAlertSettingsMap();
-            // Send ack to server if saving is successful so that the server doesnt send that again. 
-            if(strSPIFFSretVal == STATUS_SUCCESS) {
+          //   Serial.println("New Alert Settings set by the user.Saving them accordingly.");             
+          //   strSPIFFSretVal = fillAlertSettingsMap();
+          //   // Send ack to server if saving is successful so that the server doesnt send that again. 
+          //   if(strSPIFFSretVal == STATUS_SUCCESS) {
               
-              Serial.println("New Alert Settings stored successfully in SPIFFS.Firing DeviceUpdate acknowledgement.");
-              NewAlertSet = true;
-              SendAcknowledgementforDeviceUpdates();
-              NewAlertSet = false;
-              Serial.println("Flag for new Alert Settings is made false.");
-            } else {
+          //     Serial.println("New Alert Settings stored successfully in SPIFFS.Firing DeviceUpdate acknowledgement.");
+          //     NewAlertSet = true;
+          //     SendAcknowledgementforDeviceUpdates();
+          //     NewAlertSet = false;
+          //     Serial.println("Flag for new Alert Settings is made false.");
+          //   } else {
 
-              Serial.println("Sorry some error occured while saving New Alert Settings into SPIFFS");
-              Serial.println(strSPIFFSretVal);
-            }            
+          //     Serial.println("Sorry some error occured while saving New Alert Settings into SPIFFS");
+          //     Serial.println(strSPIFFSretVal);
+          //   }            
 
-          }
+          // }
 
           // Check for RTC issue simultaneously.
           if( objJSONResponse.containsKey(RES_KEY_RTC_INFO) == true ) {

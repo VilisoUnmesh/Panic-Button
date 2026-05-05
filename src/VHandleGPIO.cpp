@@ -44,15 +44,22 @@ void gpio_initGPIO(){
     digitalWrite(COMM_LED, 1);
 
     pinMode(RED_LIGHT_PIN, OUTPUT);
-    digitalWrite(RED_LIGHT_PIN, 0);
+    digitalWrite(RED_LIGHT_PIN, HIGH);
 
     pinMode(GREEN_LIGHT_PIN, OUTPUT);
-    digitalWrite(GREEN_LIGHT_PIN, 1);
+    digitalWrite(GREEN_LIGHT_PIN, HIGH);
 
     pinMode(BLUE_LIGHT_PIN, OUTPUT);
-    digitalWrite(BLUE_LIGHT_PIN, 1);
+    digitalWrite(BLUE_LIGHT_PIN, HIGH);
 
-     pinMode(ESP32_MODE_IOT_NON_IOT_PIN, INPUT_PULLUP);
+    analogSetAttenuation(ADC_11db); // Set attenuation for the ADC pin to read higher voltage (up to 3.3V)
+
+    // pinMode(SOUND_SENSOR_PIN, INPUT);
+    pinMode(RELAY_BUTTON_PIN, OUTPUT);
+    digitalWrite(RELAY_BUTTON_PIN, LOW);  // OFF initially
+
+    pinMode(BUILDER_BUTTON_PIN, OUTPUT);
+    digitalWrite(BUILDER_BUTTON_PIN, LOW);
 
 
 }
@@ -107,9 +114,51 @@ uint32_t gpio_readGPIO() {
 bool readDigitalPins() {
   // Create an array to store pin states
 
-  if ((digitalRead(ESP32_MODE_IOT_NON_IOT_PIN) == HIGH) ){
+  if ((digitalRead(PANIC_BUTTON_PIN) == HIGH) ){
         return 1;
     }
     return 0;
 
 }
+
+int readSound() {
+    int sum = 0;
+    for (int i = 0; i < 5; i++) {
+        sum += analogRead(SOUND_SENSOR_PIN);
+        vTaskDelay(2 / portTICK_PERIOD_MS);
+    }
+    return sum / 5;
+}
+
+// // Task to control the buzzer based on flags (Level 1, 2, 3)
+// void SensorReadTask(void *parameter) {
+
+//   // Initialize all Sensors
+//   sensor_initAllSensors();
+
+//   // objReadSensorReadingDelay.setDelay(SENSOR_READING_DELAY);
+
+//   while (true) {
+
+//    #if defined(IOT)
+//     if (!isWebPageAccessed)
+//     {
+//       if(objReadSensorReadingDelay.isTimeOut())
+//       {
+//         objReadSensorReadingDelay.setDelay(IOT_SENSOR_READING_DELAY);
+//         // Get Sensor Readings..we might comment this too in calibration mode, for now let it be as it is.
+//         sensor_getSensorReadings(mapDeviceValues);
+//       }
+//     }
+//   #elif
+//     if(objReadSensorReadingDelay.isTimeOut())
+//     {
+//       objReadSensorReadingDelay.setDelay(SENSOR_READING_DELAY);
+//       // Get Sensor Readings..we might comment this too in calibration mode, for now let it be as it is.
+//       sensor_getSensorReadings(mapDeviceValues);
+//     }
+//   #endif
+//     // Short delay before checking the state again
+//     vTaskDelay(100 / portTICK_PERIOD_MS);
+//   }
+// }

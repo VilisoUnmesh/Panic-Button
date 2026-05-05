@@ -784,6 +784,129 @@ String alert_handleAllActiveAlerts(std::map<String, String>& inMapConnectionInfo
   return lstrResult;
 }
 
+String alert_handleAllActiveAlerts_for_Panic(std::map<String, String>& inMapConnectionInfo,
+                         std::map<String, String>& inMapDeviceInfo,
+                         std::map<String, CVSingleAlertSetting>& inMapAlertSettings,
+                         std::map<String, CVDeviceModelSingleSensorInfo>& inMapDeviceModelSensorInfo,
+                         bool inIsPanicButtonPressed){
+
+  String lstrResult = NO_ALERT;
+
+  // retAlertTime = AlertTime;
+
+  String lstrParam = "LPG";
+  bool isAlarmSet;
+
+  int lstrParamValue;
+
+  String lstrAlertType = "EMERGENCY_ALERT";
+
+  String lstrAlertMsg;
+
+  lstrAlertMsg = "PANIC BUTTON PRESSED";
+
+  String lstrParamforModel;
+  bool isEmergencyAlert;
+
+  float triggerValue = 0.0;
+  struct alarm_settings a_config;
+  
+  int32_t retStatus = -1;
+  int32_t retFromParser = -1;
+
+  uint32_t writeIndex = 0;
+
+      String relURI = "vdevice/sendAlertMessage/";
+      String httpResposne;
+
+      strAlertPostBody = "";
+
+      // Create a StaticJsonDocument with a suitable capacity
+      StaticJsonDocument<512> jsonDocforAlert;
+
+      isEmergencyAlert = true;
+
+      String lstrLowerSetting = "null"; 
+      String lstrHigherSetting = "2.5";
+
+      if(inIsPanicButtonPressed)
+      {
+        lstrAlertType = "EMERGENCY_ALERT";
+        lstrAlertMsg = "PANIC BUTTON PRESSED";
+        lstrParamValue = 10;
+      }
+      else
+      {
+        lstrAlertType = "STOP_ALERT";
+        lstrAlertMsg = "PANIC BUTTON RELEASED";
+        lstrParamValue = 1;
+      }
+
+      strAlertPostBody =  String("{") +
+                                  "\"DeviceID\": \"" + inMapDeviceInfo[V_DEVICE_ID] + "\", " +
+                                  "\"DeviceAuth\": \"" + inMapDeviceInfo[V_DEVICE_AUTH] + "\", " +
+                                  "\"MeasuredParam\": \"" + lstrParam + "\", " +
+                                  "\"Value\": " + lstrParamValue + ", " +
+                                  "\"MinLimitVal\": " + lstrLowerSetting + "," +
+                                  "\"MaxLimitVal\": "+ lstrHigherSetting + "," +
+                                  "\"AlertMessage\": \"" + lstrAlertMsg + "\", " +
+                                  "\"AlertType\": \"" + lstrAlertType + "\", " +
+                                  "\"AlertTime\": 0" +
+                                  "}";
+
+      //Json String Format
+
+      // if(isEmergencyAlert)
+      // {
+      //   jsonDocforAlert[V_DEVICE_ID] = inMapDeviceInfo[V_DEVICE_ID];
+      //   jsonDocforAlert[V_DEVICE_AUTH] = inMapDeviceInfo[V_DEVICE_AUTH];
+      //   jsonDocforAlert[V_MEASURED_PARAM] = lstrParam;
+      //   jsonDocforAlert[V_VALUE] = lstrParamValue; // Panic Value
+      //   jsonDocforAlert[V_MIN_LIMIT_VAL] = "null";
+      //   jsonDocforAlert[V_MAX_LIMIT_VAL] = 2.5;
+      //   jsonDocforAlert[V_ALERT_MESS] = lstrAlertMsg;
+      //   jsonDocforAlert[V_ALERT_TYPE] = lstrAlertType;
+      //   jsonDocforAlert[V_ALERT_TIME] = "null";
+      // }
+      // else
+      // {
+      //   jsonDocforAlert[V_DEVICE_ID] = inMapDeviceInfo[V_DEVICE_ID];
+      //   jsonDocforAlert[V_DEVICE_AUTH] = inMapDeviceInfo[V_DEVICE_AUTH];
+      //   jsonDocforAlert[V_MEASURED_PARAM] = lstrParam;
+      //   jsonDocforAlert[V_VALUE] = lstrParamValue;
+      //   jsonDocforAlert[V_MIN_LIMIT_VAL] = "null";
+      //   jsonDocforAlert[V_MAX_LIMIT_VAL] = "2.5";
+      //   jsonDocforAlert[V_ALERT_MESS] = lstrAlertMsg;
+      //   jsonDocforAlert[V_ALERT_TIME] = NULL;
+      // }
+
+      // // Serialize JSON to a string
+      // serializeJson(jsonDocforAlert, strAlertPostBody);
+
+      // // Validate JSON by deserializing it back
+      // StaticJsonDocument<512> validationDoc;
+      // DeserializationError error = deserializeJson(validationDoc, strAlertPostBody);
+
+      // if (error) {
+      //     Serial.println("Error in JSON creation/validation:");
+      //     Serial.println(error.c_str());
+      //     return "";  // Return an empty string on error
+      // }
+
+      // Serial.println("JSON Created and Validated Successfully:");
+      // Serial.println(strAlertPostBody);
+
+      Serial.println("Sending Alert to Server");
+
+      if(comm_communicateToServer(inMapConnectionInfo, inMapDeviceInfo, relURI, strAlertPostBody, httpResposne)){
+        
+        Serial.println("Server Response");       
+        retFromParser = parseAlertResponse(lstrParam, httpResposne, inMapAlertSettings);
+        
+      }
+  return lstrResult;
+}
+
 // String alert_handleAllActiveAlerts_LPG(std::map<String, CVSingleAlertSetting>& inMapAlertSettings,
 //                          float inLPGReading){
 

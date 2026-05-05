@@ -1,3 +1,4 @@
 {
-    "cmake.sourceDirectory": "C:/Users/unmes/Desktop/PROJECT/LPG Detector/lib/arduino-esp32-master"
+    "cmake.sourceDirectory": "C:/UNMESH/PROJECT/Panic-Button/lib/arduino-esp32-master",
+    "idf.currentSetup": "C:\\Users\\unmes\\esp\\esp-idf"
 }

@@ -48,7 +48,7 @@ bool TGS26XX::isMaxAttempt()
     }
 }
 
-extern esp32 buzzerState;
+
 extern esp32 esp32State;
 
 DELAY objHDCReadDelay;
@@ -806,143 +806,56 @@ String sensor_getSensorReadings(std::map<String, double> &inMapSensorReadings)
 }
 
 // Task to control the buzzer based on flags (Level 1, 2, 3)
-void BuzzerTask(void *parameter) {
-  while (true) {
-
-    if(buzzerState.getCurrentState() == ESP32_BUZZER_ALERT_ON)
-    {
-      #if defined(BUZZER)
-        if(LPG_Status == LPG_ALERT_1 || LPG_Status == LPG_ALERT_2 || LPG_Status == LPG_ALERT_3 || LPG_Status == LPG_ALERT_4 || LPG_Status == ALERT)
-        {
-          digitalWrite(OutputPin, LOW);
-        }
-        else
-        {
-          digitalWrite(OutputPin, HIGH);
-        }
-      #endif
-
-      if(LPG_Status == LPG_ALERT_1 || LPG_Status == ALERT)
-      {
-        digitalWrite(buzzerPin, HIGH); // Active buzzers only need HIGH/LOW to make sound
-        vTaskDelay(800 / portTICK_PERIOD_MS);
-        digitalWrite(buzzerPin, LOW); // Active buzzers only need HIGH/LOW to make sound
-        vTaskDelay(800 / portTICK_PERIOD_MS);
-
-      }
-      else if(LPG_Status == LPG_ALERT_2)
-      {
-        digitalWrite(buzzerPin, HIGH); // Active buzzers only need HIGH/LOW to make sound
-        vTaskDelay(500 / portTICK_PERIOD_MS);
-        digitalWrite(buzzerPin, LOW); // Active buzzers only need HIGH/LOW to make sound
-        vTaskDelay(500 / portTICK_PERIOD_MS);
-
-      }
-      else if(LPG_Status == LPG_ALERT_3)
-      {
-        digitalWrite(buzzerPin, HIGH); // Active buzzers only need HIGH/LOW to make sound
-        vTaskDelay(200 / portTICK_PERIOD_MS);
-        digitalWrite(buzzerPin, LOW); // Active buzzers only need HIGH/LOW to make sound
-        vTaskDelay(200 / portTICK_PERIOD_MS);
-      }
-      else if(LPG_Status == LPG_ALERT_4)
-      {
-        digitalWrite(buzzerPin, HIGH); // Active buzzers only need HIGH/LOW to make sound     
-      }
-      else
-      {
-        // Serial.println("Buzzer OFF");
-        digitalWrite(buzzerPin, LOW); // Active buzzers only need HIGH/LOW to make sound
-      }
-    }
-    else
-    { 
-      digitalWrite(buzzerPin, LOW); // Active buzzers only need HIGH/LOW to make sound
-      // digitalWrite(OutputPin, HIGH);
-    }
-    vTaskDelay(100 / portTICK_PERIOD_MS);  // Short delay between checks
-  }
-}
-
-// Task to control the buzzer based on flags (Level 1, 2, 3)
 void LEDTask(void *parameter) {
   while (true) {
     // Get the current ESP32 state and TGS2610 availability
     int currentState = esp32State.getCurrentState();
-    int currentbuzzer = buzzerState.getCurrentState();
     bool tgs2610Available = isTGS2610Available();
-    
-    // Check if the state or TGS2610 availability has changed
-    if (currentState != lastEsp32State || tgs2610Available != lastTGS2610Availability || currentbuzzer != lastBuzzerState) {
-      // Update the last known states
-      lastEsp32State = currentState;
-      lastBuzzerState = currentbuzzer;
-      lastTGS2610Availability = tgs2610Available;
 
-      Serial.println("State Change for LED");
-      // Set the LED color based on the current state and availability
-      if (currentState == ESP32_WIFI_CONNECTED && tgs2610Available) {
-        setSpecifiedIndicatorColorForLED(LED_COLOR_GREEN);
-      } 
-      else if (currentState == ESP32_BLUETOOTH_ENABLED && tgs2610Available) {
-        setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
-      } 
-      else if (currentState == ESP32_NON_IOT_MODE && tgs2610Available) {
-        setSpecifiedIndicatorColorForLED(LED_COLOR_WHITE);
-      } 
-      else if (currentState == ESP32_MISSING_CONFIG || currentState == ESP32_BLUETOOTH_NOT_ENABLED) {
-        setSpecifiedIndicatorColorForLED(LED_COLOR_RED);
-      }
-      else
-      {
-        Serial.println("No Condition, please Check the State of the LED");
-      }
+    // Check if the state or TGS2610 availability has changed
+    if (currentState == ESP32_WIFI_CONNECTED) {
+      digitalWrite(RED_LIGHT_PIN, HIGH);
+      vTaskDelay(150 / portTICK_PERIOD_MS);
+      digitalWrite(RED_LIGHT_PIN, LOW);
+      vTaskDelay(10000 / portTICK_PERIOD_MS);
     }
-    else
-    {
-      if (currentState == ESP32_WIFI_CONNECTED && !tgs2610Available) {
-        setSpecifiedIndicatorColorForLED(LED_COLOR_GREEN);
-        vTaskDelay(500 / portTICK_PERIOD_MS);
-        setSpecifiedIndicatorColorForLED(LED_COLOR_BLACK);
-        vTaskDelay(500 / portTICK_PERIOD_MS);
-      }
-      else if (currentState == ESP32_BLUETOOTH_ENABLED && !tgs2610Available) {
-        setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
-        vTaskDelay(500 / portTICK_PERIOD_MS);
-        setSpecifiedIndicatorColorForLED(LED_COLOR_BLACK);
-        vTaskDelay(500 / portTICK_PERIOD_MS);
-      }
-      else if (currentState == ESP32_NON_IOT_MODE && !tgs2610Available) {
-        setSpecifiedIndicatorColorForLED(LED_COLOR_WHITE);
-        vTaskDelay(500 / portTICK_PERIOD_MS);
-        setSpecifiedIndicatorColorForLED(LED_COLOR_BLACK);
-        vTaskDelay(500 / portTICK_PERIOD_MS);
-      }
-      else if(currentState == ESP32_WIFI_CONNECTED && tgs2610Available && currentbuzzer == ESP32_BUZZER_ALERT_OFF)
-      {
-        setSpecifiedIndicatorColorForLED(LED_COLOR_GREEN);
-        vTaskDelay(200 / portTICK_PERIOD_MS);
-        setSpecifiedIndicatorColorForLED(LED_COLOR_BLACK);
-        vTaskDelay(200 / portTICK_PERIOD_MS);
-      }
-      else if(currentState == ESP32_BLUETOOTH_ENABLED && tgs2610Available && currentbuzzer == ESP32_BUZZER_ALERT_OFF)
-      {
-        setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
-        vTaskDelay(200 / portTICK_PERIOD_MS);
-        setSpecifiedIndicatorColorForLED(LED_COLOR_BLACK);
-        vTaskDelay(200 / portTICK_PERIOD_MS);
-      }
-      else if (currentState == ESP32_NON_IOT_MODE && tgs2610Available && currentbuzzer == ESP32_BUZZER_ALERT_OFF) {
-        setSpecifiedIndicatorColorForLED(LED_COLOR_WHITE);
-        vTaskDelay(200 / portTICK_PERIOD_MS);
-        setSpecifiedIndicatorColorForLED(LED_COLOR_BLACK);
-        vTaskDelay(200 / portTICK_PERIOD_MS);
-      }
-      else
-      {
-        // Serial.println("No Condition, please Check the State of the LED(Continuous).");
-      }
+    else if (currentState == ESP32_BLUETOOTH_ENABLED) {
+      digitalWrite(RED_LIGHT_PIN, HIGH);
+      vTaskDelay(500 / portTICK_PERIOD_MS);
+      digitalWrite(RED_LIGHT_PIN, LOW);
+      vTaskDelay(500 / portTICK_PERIOD_MS);
     }
+    // else if (currentState == ESP32_NON_IOT_MODE && !tgs2610Available) {
+    //   setSpecifiedIndicatorColorForLED(LED_COLOR_WHITE);
+    //   vTaskDelay(500 / portTICK_PERIOD_MS);
+    //   setSpecifiedIndicatorColorForLED(LED_COLOR_BLACK);
+    //   vTaskDelay(500 / portTICK_PERIOD_MS);
+    // }
+    // else if(currentState == ESP32_WIFI_CONNECTED && tgs2610Available)
+    // {
+    //   setSpecifiedIndicatorColorForLED(LED_COLOR_GREEN);
+    //   vTaskDelay(200 / portTICK_PERIOD_MS);
+    //   setSpecifiedIndicatorColorForLED(LED_COLOR_BLACK);
+    //   vTaskDelay(200 / portTICK_PERIOD_MS);
+    // }
+    // else if(currentState == ESP32_BLUETOOTH_ENABLED && tgs2610Available)
+    // {
+    //   setSpecifiedIndicatorColorForLED(LED_COLOR_BLUE);
+    //   vTaskDelay(200 / portTICK_PERIOD_MS);
+    //   setSpecifiedIndicatorColorForLED(LED_COLOR_BLACK);
+    //   vTaskDelay(200 / portTICK_PERIOD_MS);
+    // }
+    // else if (currentState == ESP32_NON_IOT_MODE && tgs2610Available) {
+    //   setSpecifiedIndicatorColorForLED(LED_COLOR_WHITE);
+    //   vTaskDelay(200 / portTICK_PERIOD_MS);
+    //   setSpecifiedIndicatorColorForLED(LED_COLOR_BLACK);
+    //   vTaskDelay(200 / portTICK_PERIOD_MS);
+    // }
+    // else
+    // {
+    //   // Serial.println("No Condition, please Check the State of the LED(Continuous).");
+    // }
+    // }
     // Short delay before checking the state again
     vTaskDelay(100 / portTICK_PERIOD_MS);
   }

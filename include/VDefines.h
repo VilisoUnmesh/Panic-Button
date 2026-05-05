@@ -8,7 +8,7 @@
 // #define BUZZER "Buzzer_Mode"
 #define IOT "IOT_Mode"
 
-// #define TYPE "DEVELOPMENT"
+#define TYPE "DEVELOPMENT"
 
 #ifdef TYPE
 // Now Device will generate Device Id using MAC, don't enable it
@@ -33,8 +33,8 @@
 // #define DEVICE  "HHM_vayu01"
 // #define KEY     "$2a$10$j23Be64krZJp80QJt3nmxuMJaAf4YQdl2meeUASb9gLhU5gNFYSOG"
 
-#define DEVICE  "Vayu_Mv_01"
-#define KEY     "$2a$10$9F34fAr.snTOTSQ9qO7oQ.RUyDmM0vB2ep55tRKQkXnEWv5c4qde."
+// #define DEVICE  "Vayu_Mv_01"
+// #define KEY     "$2a$10$9F34fAr.snTOTSQ9qO7oQ.RUyDmM0vB2ep55tRKQkXnEWv5c4qde."
 
 // #define DEVICE  "FC8C821B5AE0"
 // #define KEY     "$2a$10$v8WhH5ZU683GSgvJ/lSVlexQpw9iYn2oH9TTSpGTEmtZnxrV5udCG"
@@ -42,8 +42,8 @@
 // #define DEVICE  "B41DCD8E0D84"
 // #define KEY     "$2a$10$fRFfhLGDcXPQoGRkg8MS9eHdEElrUFYzaImM5PTNsVqutqlE57p4W"
 
-// #define DEVICE  "78FA831B5AE0"
-// #define KEY     "$2a$10$zi4pXn4Ks7WsBtxxsPxUneG9a9AuCtRUq0pve8UN2pxeSaCJNji3i"
+#define DEVICE  "DA00058"
+#define KEY     "$2a$10$p0PBSeefBv1UAiDfGJcnbu0ye/0.DzgI.ez02uP460hKlv17a90hy"
 
 // Now Device will ask KEY during Calibration and user will provide, don't enable it.
 // #define KEY     "$2a$10$0tS8nLLXNX2MCpr.VhxJVeV/aXgtVxxBP7R/7J7cxpUR3G5Iz3C9u"      // CBDV003
@@ -56,8 +56,8 @@
 
 #endif
 
-#define DEVICE  "7C9F19004F8C"
-#define KEY     "$2a$10$3SHpRhgLi96tEzrHFRJqq.FfQEJzp0FyBViYU8zNyC5B66/opYR8e"
+// #define DEVICE  "7C9F19004F8C"
+// #define KEY     "$2a$10$3SHpRhgLi96tEzrHFRJqq.FfQEJzp0FyBViYU8zNyC5B66/opYR8e"
 
 #ifdef TYPE
     #define DEVICE_API_URL_VALUE "https://device.developmv.com/"
@@ -91,7 +91,7 @@
 //Vayuvedh Government version.
 // RGB Pins...for new PCB Board.
 // Blue and Green pins have been interchanged in the schematic..these are the right ones.
-#define RED_LIGHT_PIN 17
+#define RED_LIGHT_PIN 27
 #define GREEN_LIGHT_PIN 16
 #define BLUE_LIGHT_PIN 18
 

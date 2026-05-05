@@ -217,6 +217,11 @@ String alert_handleAllActiveAlerts_LPG(std::map<String, CVSingleAlertSetting>& i
                          float inLPGReading
                         );
 
+String alert_handleAllActiveAlerts_for_Panic(std::map<String, String>& inMapConnectionInfo,
+                         std::map<String, String>& inMapDeviceInfo,
+                         std::map<String, CVSingleAlertSetting>& inMapAlertSettings,
+                         std::map<String, CVDeviceModelSingleSensorInfo>& inMapDeviceModelSensorInfo,
+                        bool inIsPanicButtonPressed);
 
 void alert_initAlertSystem ();
 
